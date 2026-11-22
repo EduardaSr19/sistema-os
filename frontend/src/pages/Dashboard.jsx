@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/axios.js";
+import { StatusBadge } from "../components/StatusBadge.jsx";
 import { STATUS_CONFIG, STATUS_LIST } from "../lib/status.js";
 
 export function Dashboard() {
@@ -9,7 +10,7 @@ export function Dashboard() {
 
   useEffect(() => {
     api.get("/ordens/resumo").then((r) => setResumo(r.data));
-    api.get("/ordens").then((r) => setRecentes(r.data.slice(0, 5)));
+    api.get("/ordens", { params: { porPagina: 5 } }).then((r) => setRecentes(r.data.itens));
   }, []);
 
   // Status considerados "em andamento" para o destaque principal.
@@ -75,9 +76,7 @@ export function Dashboard() {
                   </p>
                   <p className="text-xs text-slate-500">{o.cliente?.nome}</p>
                 </div>
-                <span className="text-xs text-slate-500">
-                  {STATUS_CONFIG[o.status]?.label}
-                </span>
+                <StatusBadge status={o.status} />
               </li>
             ))}
           </ul>

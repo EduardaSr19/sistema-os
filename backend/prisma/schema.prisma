@@ -33,6 +33,8 @@ model Loja {
   responsavel String?
   logo      String?  @db.Text
   ativa     Boolean  @default(true)
+  // Contador da numeração das OS desta loja (incrementado de forma atômica).
+  ultimoNumeroOS Int @default(0)
   users     User[]
   clientes  Cliente[]
   ordens    OrdemServico[]
@@ -102,6 +104,8 @@ model OrdemServico {
   valorServicos         Decimal  @default(0) @db.Decimal(10, 2)
   descontoValor         Decimal  @default(0) @db.Decimal(10, 2)
   descontoPercentual    Decimal  @default(0) @db.Decimal(5, 2)
+  // Calculado pelo backend a cada gravação (lib/totais.js). Não vem do cliente.
+  valorTotal            Decimal  @default(0) @db.Decimal(10, 2)
   observacoes           String?
   status                StatusOS @default(ABERTA)
   tecnico               User?    @relation("TecnicoResponsavel", fields: [tecnicoId], references: [id])

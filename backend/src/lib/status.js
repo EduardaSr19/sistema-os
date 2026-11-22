@@ -1,4 +1,6 @@
 // Rótulos legíveis de cada status, usados no comprovante em PDF.
+// Precisam bater com o enum StatusOS (schema.prisma) e com frontend/src/lib/status.js:
+// o teste test/consistencia.test.js confere.
 export const STATUS_LABEL = {
   ABERTA: "Aberta",
   EM_ANALISE: "Em análise",

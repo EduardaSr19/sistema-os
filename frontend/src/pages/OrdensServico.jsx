@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/axios.js";
 import { Modal } from "../components/Modal.jsx";
+import { Paginacao } from "../components/Paginacao.jsx";
+import { SeletorCliente } from "../components/SeletorCliente.jsx";
 import { STATUS_CONFIG, STATUS_LIST } from "../lib/status.js";
+import { calcularTotais } from "../lib/totais.js";
 
 const TERMO_PADRAO =
   "3 meses de garantia contra defeito de fábrica na peça ou serviço realizado. " +
@@ -10,7 +13,6 @@ const OBS_PADRAO =
   "Aparelhos não retirados dentro do prazo de 90 dias estarão sujeitos a desmontagem, reciclagem e venda!";
 
 const VAZIO = {
-  clienteId: "",
   informacoesAdicionais: "",
   objetoConserto: "",
   equipamento: "",
@@ -33,52 +35,62 @@ const VAZIO = {
   observacoes: OBS_PADRAO,
 };
 
-// Mesma lógica de totais usada no backend (subtotal − R$ − %).
-function calcularTotal(f) {
-  const subtotal = (Number(f.valorMercadorias) || 0) + (Number(f.valorServicos) || 0);
-  const desc = (Number(f.descontoValor) || 0) + subtotal * ((Number(f.descontoPercentual) || 0) / 100);
-  return Math.max(0, subtotal - desc);
-}
-
 const moeda = (v) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(v) || 0);
 
 export function OrdensServico() {
-  const [ordens, setOrdens] = useState([]);
-  const [clientes, setClientes] = useState([]);
+  const [lista, setLista] = useState(null); // resposta paginada da API
+  const [pagina, setPagina] = useState(1);
   const [filtroStatus, setFiltroStatus] = useState("");
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState(null);
   const [form, setForm] = useState(VAZIO);
+  const [cliente, setCliente] = useState(null);
   const [erro, setErro] = useState("");
+  const ordens = lista?.itens ?? [];
 
   async function carregar() {
     const { data } = await api.get("/ordens", {
-      params: { status: filtroStatus || undefined },
+      params: { status: filtroStatus || undefined, pagina },
     });
-    setOrdens(data);
+    // A página pode ficar vazia (ex.: a única OS dela mudou de status): volta para a última.
+    if (data.itens.length === 0 && pagina > data.totalPaginas) {
+      setPagina(data.totalPaginas);
+      return;
+    }
+    setLista(data);
   }
 
   useEffect(() => {
     carregar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtroStatus]);
+  }, [filtroStatus, pagina]);
 
-  useEffect(() => {
-    api.get("/clientes").then((r) => setClientes(r.data));
-  }, []);
+  function filtrarPorStatus(status) {
+    setFiltroStatus(status);
+    setPagina(1);
+  }
 
   function abrirNovo() {
     setEditando(null);
     setForm(VAZIO);
+    setCliente(null);
     setErro("");
     setModalAberto(true);
   }
 
-  function abrirEdicao(o) {
+  // Busca a OS completa: a lista não traz a senha do aparelho.
+  async function abrirEdicao(id) {
+    let o;
+    try {
+      ({ data: o } = await api.get(`/ordens/${id}`));
+    } catch {
+      alert("Não foi possível carregar a ordem.");
+      return;
+    }
     setEditando(o.id);
+    setCliente(o.cliente);
     setForm({
-      clienteId: o.clienteId,
       informacoesAdicionais: o.informacoesAdicionais || "",
       objetoConserto: o.objetoConserto || "",
       equipamento: o.equipamento || "",
@@ -107,8 +119,13 @@ export function OrdensServico() {
   async function salvar(e) {
     e.preventDefault();
     setErro("");
+    if (!cliente) {
+      setErro("Selecione o cliente.");
+      return;
+    }
     const payload = {
       ...form,
+      clienteId: cliente.id,
       garantiaMeses: Number(form.garantiaMeses) || 0,
       valorMercadorias: Number(form.valorMercadorias) || 0,
       valorServicos: Number(form.valorServicos) || 0,
@@ -168,7 +185,7 @@ export function OrdensServico() {
 
       <div className="flex flex-wrap gap-2">
         <button
-          onClick={() => setFiltroStatus("")}
+          onClick={() => filtrarPorStatus("")}
           className={`rounded-full px-3 py-1 text-sm ring-1 ${
             filtroStatus === ""
               ? "bg-tinta-900 text-white ring-tinta-900"
@@ -180,7 +197,7 @@ export function OrdensServico() {
         {STATUS_LIST.map((s) => (
           <button
             key={s}
-            onClick={() => setFiltroStatus(s)}
+            onClick={() => filtrarPorStatus(s)}
             className={`rounded-full px-3 py-1 text-sm ring-1 ${
               filtroStatus === s
                 ? "bg-tinta-900 text-white ring-tinta-900"
@@ -240,7 +257,7 @@ export function OrdensServico() {
                       Comprovante
                     </button>
                     <button
-                      onClick={() => abrirEdicao(o)}
+                      onClick={() => abrirEdicao(o.id)}
                       className="ml-4 text-marca-600 hover:underline"
                     >
                       Detalhes
@@ -251,6 +268,7 @@ export function OrdensServico() {
             </tbody>
           </table>
         )}
+        <Paginacao dados={lista} onMudarPagina={setPagina} />
       </div>
 
       <Modal
@@ -268,19 +286,7 @@ export function OrdensServico() {
           {/* Destinatário */}
           <Secao titulo="Destinatário">
             <Campo label="Cliente *">
-              <select
-                className="input"
-                value={form.clienteId}
-                onChange={(e) => alterar("clienteId", e.target.value)}
-                required
-              >
-                <option value="">Selecione…</option>
-                {clientes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nome} — {c.telefone}
-                  </option>
-                ))}
-              </select>
+              <SeletorCliente cliente={cliente} onSelecionar={setCliente} />
             </Campo>
             <Campo label="Informações adicionais">
               <input
@@ -375,7 +381,7 @@ export function OrdensServico() {
             <div className="flex items-center justify-between rounded-lg bg-marca-50 px-4 py-2 ring-1 ring-marca-400">
               <span className="text-sm font-semibold text-marca-700">Total</span>
               <span className="font-display text-lg font-bold text-tinta-900">
-                {moeda(calcularTotal(form))}
+                {moeda(calcularTotais(form).total)}
               </span>
             </div>
           </Secao>

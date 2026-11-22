@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { prisma } from "../lib/prisma.js";
+import { capturarErros } from "../lib/capturarErros.js";
+import { lerPaginacao } from "../lib/paginacao.js";
+import * as clienteService from "../services/clienteService.js";
 
 const clienteSchema = z.object({
   nome: z.string().min(2),
@@ -11,70 +13,28 @@ const clienteSchema = z.object({
   cep: z.string().optional(),
 });
 
-export async function listar(req, res, next) {
-  try {
-    const { busca } = req.query;
-    const clientes = await prisma.cliente.findMany({
-      where: {
-        lojaId: req.lojaId,
-        ...(busca && {
-          OR: [
-            { nome: { contains: busca, mode: "insensitive" } },
-            { telefone: { contains: busca, mode: "insensitive" } },
-            { cpfCnpj: { contains: busca, mode: "insensitive" } },
-          ],
-        }),
-      },
-      orderBy: { nome: "asc" },
-    });
-    return res.json(clientes);
-  } catch (err) {
-    next(err);
-  }
-}
+const filtrosSchema = z.object({ busca: z.string().trim().optional() });
 
-export async function buscarPorId(req, res, next) {
-  try {
-    const cliente = await prisma.cliente.findFirst({
-      where: { id: req.params.id, lojaId: req.lojaId },
-      include: { ordens: { orderBy: { createdAt: "desc" }, take: 10 } },
-    });
-    if (!cliente) return res.status(404).json({ error: "Cliente não encontrado." });
-    return res.json(cliente);
-  } catch (err) {
-    next(err);
-  }
-}
+export const listar = capturarErros(async (req, res) => {
+  const { busca } = filtrosSchema.parse(req.query);
+  res.json(await clienteService.listar(req.lojaId, { busca, paginacao: lerPaginacao(req.query) }));
+});
 
-export async function criar(req, res, next) {
-  try {
-    const dados = clienteSchema.parse(req.body);
-    const cliente = await prisma.cliente.create({ data: { ...dados, lojaId: req.lojaId } });
-    return res.status(201).json(cliente);
-  } catch (err) {
-    next(err);
-  }
-}
+export const buscarPorId = capturarErros(async (req, res) => {
+  res.json(await clienteService.buscarPorId(req.lojaId, req.params.id));
+});
 
-export async function atualizar(req, res, next) {
-  try {
-    const dados = clienteSchema.partial().parse(req.body);
-    const existe = await prisma.cliente.findFirst({ where: { id: req.params.id, lojaId: req.lojaId } });
-    if (!existe) return res.status(404).json({ error: "Cliente não encontrado." });
-    const cliente = await prisma.cliente.update({ where: { id: req.params.id }, data: dados });
-    return res.json(cliente);
-  } catch (err) {
-    next(err);
-  }
-}
+export const criar = capturarErros(async (req, res) => {
+  const dados = clienteSchema.parse(req.body);
+  res.status(201).json(await clienteService.criar(req.lojaId, dados));
+});
 
-export async function remover(req, res, next) {
-  try {
-    const existe = await prisma.cliente.findFirst({ where: { id: req.params.id, lojaId: req.lojaId } });
-    if (!existe) return res.status(404).json({ error: "Cliente não encontrado." });
-    await prisma.cliente.delete({ where: { id: req.params.id } });
-    return res.status(204).send();
-  } catch (err) {
-    next(err);
-  }
-}
+export const atualizar = capturarErros(async (req, res) => {
+  const dados = clienteSchema.partial().parse(req.body);
+  res.json(await clienteService.atualizar(req.lojaId, req.params.id, dados));
+});
+
+export const remover = capturarErros(async (req, res) => {
+  await clienteService.remover(req.lojaId, req.params.id);
+  res.status(204).send();
+});

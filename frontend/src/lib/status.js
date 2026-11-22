@@ -1,5 +1,7 @@
 // Centraliza rótulos e estilos de cada status da ordem de serviço.
 // Usado no badge, nos filtros e no seletor de status.
+// Os status e rótulos precisam bater com o enum StatusOS (backend/prisma/schema.prisma)
+// e com backend/src/lib/status.js: o teste backend/test/consistencia.test.js confere.
 export const STATUS_CONFIG = {
   ABERTA: { label: "Aberta", classe: "bg-slate-100 text-slate-700 ring-slate-200" },
   EM_ANALISE: { label: "Em análise", classe: "bg-blue-50 text-blue-700 ring-blue-200" },

@@ -58,7 +58,15 @@ export function Lojas() {
     setEditando(null); setFormLoja(LOJA_VAZIA); setErro(""); setModalLoja(true);
   }
 
-  function abrirEdicaoLoja(l) {
+  // A lista não traz o logo nem os dados de cadastro: busca a loja completa.
+  async function abrirEdicaoLoja(id) {
+    let l;
+    try {
+      ({ data: l } = await api.get(`/lojas/${id}`));
+    } catch {
+      alert("Não foi possível carregar a loja.");
+      return;
+    }
     setEditando(l.id);
     setFormLoja({ nome: l.nome, telefone: l.telefone || "", endereco: l.endereco || "", documento: l.documento || "", responsavel: l.responsavel || "", logo: l.logo || "" });
     setErro(""); setModalLoja(true);
@@ -142,7 +150,7 @@ export function Lojas() {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right space-x-3">
-                      <button onClick={() => abrirEdicaoLoja(l)} className="text-marca-600 hover:underline">Editar</button>
+                      <button onClick={() => abrirEdicaoLoja(l.id)} className="text-marca-600 hover:underline">Editar</button>
                       <button onClick={() => toggleAtiva(l)} className={`hover:underline ${l.ativa ? "text-rose-600" : "text-emerald-600"}`}>
                         {l.ativa ? "Desativar" : "Ativar"}
                       </button>

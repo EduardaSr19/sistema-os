@@ -7,7 +7,7 @@ const prisma = new PrismaClient();
 async function main() {
   const email = process.env.ADMIN_EMAIL;
   const senha = process.env.ADMIN_SENHA;
-  const nome  = process.env.ADMIN_NOME || "Administrador";
+  const nome = process.env.ADMIN_NOME || "Administrador";
 
   if (!email || !senha) {
     console.error("❌  Defina ADMIN_EMAIL e ADMIN_SENHA no .env antes de rodar o seed.");
@@ -28,5 +28,8 @@ async function main() {
 }
 
 main()
-  .catch((e) => { console.error(e); process.exit(1); })
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
   .finally(() => prisma.$disconnect());

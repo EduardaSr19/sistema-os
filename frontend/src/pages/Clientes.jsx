@@ -1,27 +1,43 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/axios.js";
 import { Modal } from "../components/Modal.jsx";
+import { Paginacao } from "../components/Paginacao.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 
 const VAZIO = { nome: "", telefone: "", email: "", cpfCnpj: "", endereco: "", bairro: "", cep: "" };
 
 export function Clientes() {
-  const [clientes, setClientes] = useState([]);
+  // Excluir é restrito ao admin da loja (a API também bloqueia o técnico).
+  const { isAdminLoja } = useAuth();
+  const [lista, setLista] = useState(null); // resposta paginada da API
+  const [pagina, setPagina] = useState(1);
   const [busca, setBusca] = useState("");
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState(null);
   const [form, setForm] = useState(VAZIO);
   const [erro, setErro] = useState("");
+  const clientes = lista?.itens ?? [];
 
   async function carregar() {
-    const { data } = await api.get("/clientes", { params: { busca } });
-    setClientes(data);
+    const { data } = await api.get("/clientes", { params: { busca, pagina } });
+    // A página pode ficar vazia (ex.: o único cliente dela foi excluído): volta para a última.
+    if (data.itens.length === 0 && pagina > data.totalPaginas) {
+      setPagina(data.totalPaginas);
+      return;
+    }
+    setLista(data);
   }
 
   useEffect(() => {
     const t = setTimeout(carregar, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busca]);
+  }, [busca, pagina]);
+
+  function buscar(texto) {
+    setBusca(texto);
+    setPagina(1);
+  }
 
   function abrirNovo() {
     setEditando(null);
@@ -90,7 +106,7 @@ export function Clientes() {
         className="input max-w-sm"
         placeholder="Buscar por nome, telefone ou CPF…"
         value={busca}
-        onChange={(e) => setBusca(e.target.value)}
+        onChange={(e) => buscar(e.target.value)}
       />
 
       <div className="card overflow-x-auto">
@@ -121,18 +137,21 @@ export function Clientes() {
                     >
                       Editar
                     </button>
-                    <button
-                      onClick={() => remover(c.id)}
-                      className="ml-4 text-rose-600 hover:underline"
-                    >
-                      Excluir
-                    </button>
+                    {isAdminLoja && (
+                      <button
+                        onClick={() => remover(c.id)}
+                        className="ml-4 text-rose-600 hover:underline"
+                      >
+                        Excluir
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
+        <Paginacao dados={lista} onMudarPagina={setPagina} />
       </div>
 
       <Modal

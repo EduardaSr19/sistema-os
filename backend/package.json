@@ -8,12 +8,18 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "node --watch src/server.js",
+    "dev": "node --watch src/server.js | pino-pretty",
     "start": "node src/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "seed": "node prisma/seed.js",
+    "cifrar-senhas": "node prisma/cifrarSenhasAparelho.js",
     "setup": "prisma migrate deploy && node prisma/seed.js"
   },
   "dependencies": {
@@ -26,9 +32,19 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "pdfkit": "^0.15.2",
+    "pino": "^9.14.0",
+    "pino-http": "^10.5.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "prisma": "^5.22.0"
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^15.15.0",
+    "pino-pretty": "^13.2.0",
+    "prettier": "^3.10.1",
+    "prisma": "^5.22.0",
+    "supertest": "^7.3.2",
+    "vitest": "^3.2.7"
   }
 }

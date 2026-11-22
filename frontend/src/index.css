@@ -12,7 +12,8 @@
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2
       text-sm font-semibold transition focus:outline-none
-      focus-visible:ring-2 focus-visible:ring-offset-2;
+      focus-visible:ring-2 focus-visible:ring-offset-2
+      disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
     @apply btn bg-marca-500 text-tinta-950 hover:bg-marca-400
