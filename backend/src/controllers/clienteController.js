@@ -34,7 +34,15 @@ export const atualizar = capturarErros(async (req, res) => {
   res.json(await clienteService.atualizar(req.lojaId, req.params.id, dados));
 });
 
-export const remover = capturarErros(async (req, res) => {
-  await clienteService.remover(req.lojaId, req.params.id);
+export const moverParaLixeira = capturarErros(async (req, res) => {
+  await clienteService.moverParaLixeira(req.lojaId, req.params.id, req.user.id);
   res.status(204).send();
+});
+
+export const listarLixeira = capturarErros(async (req, res) => {
+  res.json(await clienteService.listarLixeira(req.lojaId, { paginacao: lerPaginacao(req.query) }));
+});
+
+export const restaurar = capturarErros(async (req, res) => {
+  res.json(await clienteService.restaurar(req.lojaId, req.params.id));
 });

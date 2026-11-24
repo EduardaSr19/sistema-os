@@ -5,8 +5,11 @@ import {
   criar,
   atualizar,
   alterarStatus,
-  remover,
+  moverParaLixeira,
+  listarLixeira,
+  restaurar,
   comprovante,
+  historico,
   resumo,
 } from "../controllers/ordemController.js";
 import {
@@ -24,10 +27,15 @@ router.get("/resumo", resumo);
 
 // Demais rotas operam sobre uma loja específica.
 router.get("/", requireTenant, listar);
+// Antes de "/:id", senão "lixeira" seria lido como um id.
+router.get("/lixeira", requireTenant, requireAdminLoja, listarLixeira);
 router.get("/:id", requireTenant, buscarPorId);
 router.get("/:id/comprovante", requireTenant, comprovante);
+router.get("/:id/historico", requireTenant, historico);
 router.post("/", requireTenant, criar);
 router.put("/:id", requireTenant, atualizar);
 router.patch("/:id/status", requireTenant, alterarStatus);
-router.delete("/:id", requireTenant, requireAdminLoja, remover);
+// DELETE não apaga: move para a lixeira (dá para restaurar).
+router.delete("/:id", requireTenant, requireAdminLoja, moverParaLixeira);
+router.post("/:id/restaurar", requireTenant, requireAdminLoja, restaurar);
 export default router;

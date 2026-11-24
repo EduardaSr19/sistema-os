@@ -14,3 +14,6 @@ export const STATUS_CONFIG = {
 };
 
 export const STATUS_LIST = Object.keys(STATUS_CONFIG);
+
+// Status contados como "em andamento" nos painéis.
+export const STATUS_EM_ANDAMENTO = ["EM_ANALISE", "AGUARDANDO_APROVACAO", "APROVADA", "EM_REPARO"];

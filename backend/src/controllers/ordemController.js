@@ -56,22 +56,34 @@ export const buscarPorId = capturarErros(async (req, res) => {
 
 export const criar = capturarErros(async (req, res) => {
   const dados = ordemSchema.parse(req.body);
-  res.status(201).json(await ordemService.criar(req.lojaId, dados));
+  res.status(201).json(await ordemService.criar(req.lojaId, dados, req.user.id));
 });
 
 export const atualizar = capturarErros(async (req, res) => {
   const dados = ordemSchema.partial().parse(req.body);
-  res.json(await ordemService.atualizar(req.lojaId, req.params.id, dados));
+  res.json(await ordemService.atualizar(req.lojaId, req.params.id, dados, req.user.id));
 });
 
 export const alterarStatus = capturarErros(async (req, res) => {
   const { status } = z.object({ status: statusSchema }).parse(req.body);
-  res.json(await ordemService.alterarStatus(req.lojaId, req.params.id, status));
+  res.json(await ordemService.alterarStatus(req.lojaId, req.params.id, status, req.user.id));
 });
 
-export const remover = capturarErros(async (req, res) => {
-  await ordemService.remover(req.lojaId, req.params.id);
+export const historico = capturarErros(async (req, res) => {
+  res.json(await ordemService.historico(req.lojaId, req.params.id));
+});
+
+export const moverParaLixeira = capturarErros(async (req, res) => {
+  await ordemService.moverParaLixeira(req.lojaId, req.params.id, req.user.id);
   res.status(204).send();
+});
+
+export const listarLixeira = capturarErros(async (req, res) => {
+  res.json(await ordemService.listarLixeira(req.lojaId, { paginacao: lerPaginacao(req.query) }));
+});
+
+export const restaurar = capturarErros(async (req, res) => {
+  res.json(await ordemService.restaurar(req.lojaId, req.params.id));
 });
 
 export const comprovante = capturarErros(async (req, res) => {

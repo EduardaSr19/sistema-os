@@ -1,3 +1,6 @@
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Botao } from "./ui/Botao.jsx";
+
 // Rodapé das listas paginadas. Recebe a resposta da API ({ pagina, totalPaginas, total }).
 export function Paginacao({ dados, onMudarPagina }) {
   if (!dados || dados.totalPaginas <= 1) return null;
@@ -9,20 +12,24 @@ export function Paginacao({ dados, onMudarPagina }) {
         Página {pagina} de {totalPaginas} · {total} no total
       </span>
       <div className="flex gap-2">
-        <button
-          className="btn-ghost px-3 py-1"
+        <Botao
+          variante="secundario"
+          className="px-3 py-1"
           disabled={pagina <= 1}
           onClick={() => onMudarPagina(pagina - 1)}
         >
+          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           Anterior
-        </button>
-        <button
-          className="btn-ghost px-3 py-1"
+        </Botao>
+        <Botao
+          variante="secundario"
+          className="px-3 py-1"
           disabled={pagina >= totalPaginas}
           onClick={() => onMudarPagina(pagina + 1)}
         >
           Próxima
-        </button>
+          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        </Botao>
       </div>
     </div>
   );

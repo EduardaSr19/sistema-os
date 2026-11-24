@@ -71,6 +71,44 @@ function comSenhaAparelho(ordem) {
   return { ...ordem, senhaAparelho: decifrar(ordem.senhaAparelho) };
 }
 
+// ----- Histórico de status (auditoria) -----
+
+function registrarHistorico(tx, { ordemId, statusAnterior, statusNovo, autorId }) {
+  return tx.historicoOS.create({
+    data: { ordemId, statusAnterior, statusNovo, usuarioId: autorId },
+  });
+}
+
+// Grava as alterações da OS e, se o status mudou, o histórico, na mesma transação:
+// ou os dois ficam gravados, ou nenhum.
+// O where com o status lido antes garante que ninguém trocou o status nesse meio
+// tempo. Sem isso, duas trocas simultâneas gerariam um histórico com a origem errada.
+async function gravarAlteracoes(db, existe, alteracoes, autorId) {
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.ordemServico.updateMany({
+      where: { id: existe.id, status: existe.status },
+      data: alteracoes,
+    });
+    if (count === 0) {
+      throw new ErroApp(
+        409,
+        "Esta OS acabou de ser alterada por outra pessoa. Recarregue a página e tente de novo.",
+      );
+    }
+
+    const statusNovo = alteracoes.status ?? existe.status;
+    if (statusNovo !== existe.status) {
+      await registrarHistorico(tx, {
+        ordemId: existe.id,
+        statusAnterior: existe.status,
+        statusNovo,
+        autorId,
+      });
+    }
+    return tx.ordemServico.findFirst({ where: { id: existe.id }, include });
+  });
+}
+
 export async function listar(lojaId, { status, busca, paginacao }) {
   const db = prismaDaLoja(lojaId);
   const where = {
@@ -97,13 +135,14 @@ export async function buscarPorId(lojaId, id) {
   return comSenhaAparelho(ordem);
 }
 
-export async function criar(lojaId, dados) {
+// autorId: usuário que fez a operação, registrado no histórico de status.
+export async function criar(lojaId, dados, autorId) {
   const db = prismaDaLoja(lojaId);
   await validarVinculos(db, dados);
 
   const ordem = await db.$transaction(async (tx) => {
     const numero = await proximoNumero(tx, lojaId);
-    return tx.ordemServico.create({
+    const criada = await tx.ordemServico.create({
       data: {
         ...dados,
         senhaAparelho: senhaParaGravar(dados.senhaAparelho, dados.status),
@@ -113,11 +152,19 @@ export async function criar(lojaId, dados) {
       },
       include,
     });
+    // Primeiro registro: quem abriu a OS e com qual status.
+    await registrarHistorico(tx, {
+      ordemId: criada.id,
+      statusAnterior: null,
+      statusNovo: criada.status,
+      autorId,
+    });
+    return criada;
   });
   return comSenhaAparelho(ordem);
 }
 
-export async function atualizar(lojaId, id, dados) {
+export async function atualizar(lojaId, id, dados, autorId) {
   const db = prismaDaLoja(lojaId);
   const existe = await buscarOrdem(db, id);
   await validarVinculos(db, dados);
@@ -134,25 +181,86 @@ export async function atualizar(lojaId, id, dados) {
     alteracoes.senhaAparelho = senhaParaGravar(dados.senhaAparelho, statusFinal);
   }
 
-  const ordem = await db.ordemServico.update({ where: { id }, data: alteracoes, include });
+  const ordem = await gravarAlteracoes(db, existe, alteracoes, autorId);
   return comSenhaAparelho(ordem);
 }
 
-export async function alterarStatus(lojaId, id, status) {
+export async function alterarStatus(lojaId, id, status, autorId) {
   const db = prismaDaLoja(lojaId);
   const existe = await buscarOrdem(db, id);
-  const ordem = await db.ordemServico.update({
-    where: { id },
-    data: { status, ...camposDoStatus(existe.status, status) },
-    include,
-  });
+  const alteracoes = { status, ...camposDoStatus(existe.status, status) };
+  const ordem = await gravarAlteracoes(db, existe, alteracoes, autorId);
   return comSenhaAparelho(ordem);
 }
 
-export async function remover(lojaId, id) {
+// Mudanças de status da OS, da mais antiga para a mais recente.
+export async function historico(lojaId, id) {
   const db = prismaDaLoja(lojaId);
   await buscarOrdem(db, id);
-  await db.ordemServico.delete({ where: { id } });
+  return db.historicoOS.findMany({
+    where: { ordemId: id },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      statusAnterior: true,
+      statusNovo: true,
+      createdAt: true,
+      usuario: { select: { nome: true } },
+    },
+  });
+}
+
+// ----- Lixeira -----
+// A OS "excluída" continua no banco (com o histórico) e pode ser restaurada.
+// Pedir deletedAt explicitamente no where é o que faz o filtro de loja
+// enxergar a lixeira (ver lib/prismaLoja.js).
+const NA_LIXEIRA = { deletedAt: { not: null } };
+
+export async function moverParaLixeira(lojaId, id, autorId) {
+  const db = prismaDaLoja(lojaId);
+  await buscarOrdem(db, id);
+  await db.ordemServico.update({
+    where: { id },
+    data: { deletedAt: new Date(), excluidoPorId: autorId },
+  });
+}
+
+export async function listarLixeira(lojaId, { paginacao }) {
+  const db = prismaDaLoja(lojaId);
+  const [ordens, total] = await db.$transaction([
+    db.ordemServico.findMany({
+      where: NA_LIXEIRA,
+      include: { ...include, excluidoPor: { select: { nome: true } } },
+      orderBy: [{ deletedAt: "desc" }, { id: "desc" }],
+      skip: paginacao.skip,
+      take: paginacao.take,
+    }),
+    db.ordemServico.count({ where: NA_LIXEIRA }),
+  ]);
+  return respostaPaginada(ordens.map(semSenhaAparelho), total, paginacao);
+}
+
+export async function restaurar(lojaId, id) {
+  const db = prismaDaLoja(lojaId);
+  const ordem = await db.ordemServico.findFirst({
+    where: { id, ...NA_LIXEIRA },
+    include: { cliente: { select: { nome: true, deletedAt: true } } },
+  });
+  if (!ordem) throw new ErroApp(404, "Ordem não encontrada na lixeira.");
+  // Sem isso, a OS voltaria apontando para um cliente que não aparece em lugar nenhum.
+  if (ordem.cliente.deletedAt) {
+    throw new ErroApp(
+      409,
+      `O cliente ${ordem.cliente.nome} está na lixeira. Restaure o cliente primeiro.`,
+    );
+  }
+
+  const restaurada = await db.ordemServico.update({
+    where: { id, ...NA_LIXEIRA },
+    data: { deletedAt: null, excluidoPorId: null },
+    include,
+  });
+  return semSenhaAparelho(restaurada);
 }
 
 // Tudo o que o PDF precisa: OS, cliente completo, técnico e dados da loja.
@@ -165,12 +273,14 @@ export async function dadosDoComprovante(lojaId, id) {
 }
 
 // Sem lojaId (só o SUPERADMIN chega aqui assim), consolida todas as lojas.
+// O acesso global não tem o filtro da lixeira, por isso o where explícito.
 export async function resumo(lojaId) {
   const db = lojaId ? prismaDaLoja(lojaId) : prismaDeTodasAsLojas;
+  const ativos = { deletedAt: null };
   const [porStatus, total, clientes] = await Promise.all([
-    db.ordemServico.groupBy({ by: ["status"], _count: { _all: true } }),
-    db.ordemServico.count(),
-    db.cliente.count(),
+    db.ordemServico.groupBy({ by: ["status"], where: ativos, _count: { _all: true } }),
+    db.ordemServico.count({ where: ativos }),
+    db.cliente.count({ where: ativos }),
   ]);
   return {
     total,

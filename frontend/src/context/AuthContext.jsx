@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, setToken, getToken } from "../api/axios.js";
+import { queryClient } from "../lib/queryClient.js";
 
 const AuthContext = createContext(null);
 
@@ -24,12 +25,18 @@ export function AuthProvider({ children }) {
 
   async function login(email, senha) {
     const { data } = await api.post("/auth/login", { email, senha });
+    // O cache é da sessão anterior: outra pessoa (ou loja) não pode ver esses dados.
+    queryClient.clear();
     setToken(data.token);
     setUser(data.user);
     return data.user;
   }
 
-  function logout() { setToken(null); setUser(null); }
+  function logout() {
+    queryClient.clear();
+    setToken(null);
+    setUser(null);
+  }
 
   const isSuperAdmin = user?.role === "SUPERADMIN";
   const isAdminLoja  = user?.role === "ADMIN_LOJA";

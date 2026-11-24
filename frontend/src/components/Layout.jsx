@@ -1,22 +1,26 @@
 import { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
+import { LayoutDashboard, LogOut, Menu, Store, Trash2, Users, Wrench, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const linksLoja = [
-  { to: "/painel", label: "Painel", end: true },
-  { to: "/ordens", label: "Ordens de serviço" },
-  { to: "/clientes", label: "Clientes" },
+  { to: "/painel", label: "Painel", icone: LayoutDashboard, end: true },
+  { to: "/ordens", label: "Ordens de serviço", icone: Wrench },
+  { to: "/clientes", label: "Clientes", icone: Users },
+  { to: "/lixeira", label: "Lixeira", icone: Trash2, somenteAdmin: true },
 ];
 
 const linksSuperAdmin = [
-  { to: "/painel-geral", label: "Painel geral", end: true },
-  { to: "/lojas", label: "Lojas" },
+  { to: "/painel-geral", label: "Painel geral", icone: LayoutDashboard, end: true },
+  { to: "/lojas", label: "Lojas", icone: Store },
 ];
 
 export function Layout({ children }) {
-  const { user, logout, isSuperAdmin } = useAuth();
+  const { user, logout, isSuperAdmin, isAdminLoja } = useAuth();
   const navigate = useNavigate();
-  const links = isSuperAdmin ? linksSuperAdmin : linksLoja;
+  const links = isSuperAdmin
+    ? linksSuperAdmin
+    : linksLoja.filter((link) => !link.somenteAdmin || isAdminLoja);
   const [menuAberto, setMenuAberto] = useState(false);
 
   function sair() { logout(); navigate("/login"); }
@@ -45,11 +49,12 @@ export function Layout({ children }) {
             key={l.to} to={l.to} end={l.end}
             onClick={() => setMenuAberto(false)}
             className={({ isActive }) =>
-              `rounded-lg px-3 py-2 text-sm font-medium transition ${
+              `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
                 isActive ? "bg-marca-500 text-tinta-950" : "text-slate-300 hover:bg-tinta-800 hover:text-white"
               }`
             }
           >
+            <l.icone className="h-4 w-4 shrink-0" aria-hidden="true" />
             {l.label}
           </NavLink>
         ))}
@@ -60,8 +65,9 @@ export function Layout({ children }) {
         <p className="px-3 text-xs text-slate-400">{user?.email}</p>
         <button
           onClick={sair}
-          className="mt-2 w-full rounded-lg px-3 py-2 text-left text-sm text-slate-300 hover:bg-tinta-800 hover:text-white"
+          className="mt-2 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-slate-300 hover:bg-tinta-800 hover:text-white"
         >
+          <LogOut className="h-4 w-4" aria-hidden="true" />
           Sair
         </button>
       </div>
@@ -84,7 +90,7 @@ export function Layout({ children }) {
               aria-label="Fechar menu"
               className="absolute right-3 top-3 text-slate-400 hover:text-white"
             >
-              ✕
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
             {conteudoMenu}
           </aside>
@@ -97,15 +103,18 @@ export function Layout({ children }) {
             <button
               onClick={() => setMenuAberto(true)}
               aria-label="Abrir menu"
-              className="text-2xl leading-none text-slate-600"
+              className="text-slate-600"
             >
-              ☰
+              <Menu className="h-6 w-6" aria-hidden="true" />
             </button>
             <span className="font-display text-lg font-semibold">
               {isSuperAdmin ? "Super Admin" : (user?.loja?.nome || "OS")}
             </span>
           </div>
-          <button onClick={sair} className="text-sm text-slate-500">Sair</button>
+          <button onClick={sair} className="flex items-center gap-1 text-sm text-slate-500">
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            Sair
+          </button>
         </header>
         <main className="flex-1 p-4 sm:p-6">{children}</main>
       </div>

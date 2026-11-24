@@ -1,247 +1,213 @@
-import { useEffect, useState } from "react";
-import { api } from "../api/axios.js";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Plus, Search, SearchX, Users } from "lucide-react";
+import { useClientes, useMoverClienteParaLixeira, useSalvarCliente } from "../api/clientes.js";
+import { useAuth } from "../context/AuthContext.jsx";
+import { useAtraso } from "../hooks/useAtraso.js";
+import { useListaPaginada } from "../hooks/useListaPaginada.js";
+import { mensagemDeErro } from "../lib/formatos.js";
 import { Modal } from "../components/Modal.jsx";
 import { Paginacao } from "../components/Paginacao.jsx";
-import { useAuth } from "../context/AuthContext.jsx";
+import { Alerta } from "../components/ui/Alerta.jsx";
+import { useAviso } from "../components/ui/Avisos.jsx";
+import { Botao } from "../components/ui/Botao.jsx";
+import { Campo } from "../components/ui/Campo.jsx";
+import { EstadoVazio } from "../components/ui/EstadoVazio.jsx";
+import { Celula, Tabela } from "../components/ui/Tabela.jsx";
+
+const COLUNAS = [
+  { titulo: "Nome" },
+  { titulo: "Telefone" },
+  { titulo: "E-mail" },
+  { titulo: "Ações", direita: true },
+];
+
+// Mesmas regras da API, para avisar antes de enviar.
+const clienteSchema = z.object({
+  nome: z.string().trim().min(2, "Informe o nome (mínimo de 2 caracteres)."),
+  telefone: z.string().trim().min(8, "Informe um telefone válido."),
+  email: z.string().trim().email("E-mail inválido.").or(z.literal("")),
+  cpfCnpj: z.string().trim(),
+  endereco: z.string().trim(),
+  bairro: z.string().trim(),
+  cep: z.string().trim(),
+});
 
 const VAZIO = { nome: "", telefone: "", email: "", cpfCnpj: "", endereco: "", bairro: "", cep: "" };
 
 export function Clientes() {
   // Excluir é restrito ao admin da loja (a API também bloqueia o técnico).
   const { isAdminLoja } = useAuth();
-  const [lista, setLista] = useState(null); // resposta paginada da API
-  const [pagina, setPagina] = useState(1);
+  const aviso = useAviso();
   const [busca, setBusca] = useState("");
-  const [modalAberto, setModalAberto] = useState(false);
-  const [editando, setEditando] = useState(null);
-  const [form, setForm] = useState(VAZIO);
-  const [erro, setErro] = useState("");
-  const clientes = lista?.itens ?? [];
+  const buscaAtrasada = useAtraso(busca);
+  const { consulta, itens, setPagina } = useListaPaginada(useClientes, { busca: buscaAtrasada });
+  const moverParaLixeira = useMoverClienteParaLixeira();
+  // undefined = modal fechado; null = novo cliente; objeto = edição.
+  const [emEdicao, setEmEdicao] = useState(undefined);
 
-  async function carregar() {
-    const { data } = await api.get("/clientes", { params: { busca, pagina } });
-    // A página pode ficar vazia (ex.: o único cliente dela foi excluído): volta para a última.
-    if (data.itens.length === 0 && pagina > data.totalPaginas) {
-      setPagina(data.totalPaginas);
-      return;
-    }
-    setLista(data);
-  }
-
-  useEffect(() => {
-    const t = setTimeout(carregar, 250);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busca, pagina]);
-
-  function buscar(texto) {
-    setBusca(texto);
-    setPagina(1);
-  }
-
-  function abrirNovo() {
-    setEditando(null);
-    setForm(VAZIO);
-    setErro("");
-    setModalAberto(true);
-  }
-
-  function abrirEdicao(cliente) {
-    setEditando(cliente.id);
-    setForm({
-      nome: cliente.nome,
-      telefone: cliente.telefone,
-      email: cliente.email || "",
-      cpfCnpj: cliente.cpfCnpj || "",
-      endereco: cliente.endereco || "",
-      bairro: cliente.bairro || "",
-      cep: cliente.cep || "",
+  function excluir(cliente) {
+    if (!confirm(`Mover ${cliente.nome} para a lixeira? Dá para restaurar depois.`)) return;
+    moverParaLixeira.mutate(cliente.id, {
+      onSuccess: () => aviso.sucesso("Cliente movido para a lixeira."),
+      onError: (erro) => aviso.erro(mensagemDeErro(erro, "Não foi possível excluir.")),
     });
-    setErro("");
-    setModalAberto(true);
-  }
-
-  async function salvar(e) {
-    e.preventDefault();
-    setErro("");
-    try {
-      if (editando) {
-        await api.put(`/clientes/${editando}`, form);
-      } else {
-        await api.post("/clientes", form);
-      }
-      setModalAberto(false);
-      carregar();
-    } catch (err) {
-      setErro(err.response?.data?.error || "Erro ao salvar cliente.");
-    }
-  }
-
-  async function remover(id) {
-    if (!confirm("Remover este cliente?")) return;
-    try {
-      await api.delete(`/clientes/${id}`);
-      carregar();
-    } catch (err) {
-      alert(err.response?.data?.error || "Não foi possível remover.");
-    }
-  }
-
-  function alterar(campo, valor) {
-    setForm((f) => ({ ...f, [campo]: valor }));
   }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-semibold text-slate-900">
-          Clientes
-        </h1>
-        <button onClick={abrirNovo} className="btn-primary">
+        <h1 className="font-display text-2xl font-semibold text-slate-900">Clientes</h1>
+        <Botao onClick={() => setEmEdicao(null)}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
           Novo cliente
-        </button>
+        </Botao>
       </div>
 
-      <input
-        className="input max-w-sm"
-        placeholder="Buscar por nome, telefone ou CPF…"
-        value={busca}
-        onChange={(e) => buscar(e.target.value)}
+      <div className="relative max-w-sm">
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+          aria-hidden="true"
+        />
+        <input
+          className="input pl-9"
+          aria-label="Buscar clientes"
+          placeholder="Buscar por nome, telefone ou CPF…"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+        />
+      </div>
+
+      <Tabela
+        colunas={COLUNAS}
+        consulta={consulta}
+        itens={itens}
+        vazio={
+          buscaAtrasada ? (
+            <EstadoVazio
+              icone={SearchX}
+              titulo="Nenhum cliente encontrado"
+              descricao={`Nada corresponde a "${buscaAtrasada}". Confira a grafia ou busque pelo telefone.`}
+              acao={
+                <Botao variante="secundario" onClick={() => setBusca("")}>
+                  Limpar busca
+                </Botao>
+              }
+            />
+          ) : (
+            <EstadoVazio
+              icone={Users}
+              titulo="Nenhum cliente cadastrado"
+              descricao="Cadastre os clientes para vinculá-los às ordens de serviço."
+              acao={<Botao onClick={() => setEmEdicao(null)}>Cadastrar cliente</Botao>}
+            />
+          )
+        }
+        rodape={<Paginacao dados={consulta.data} onMudarPagina={setPagina} />}
+        linha={(cliente) => (
+          <tr key={cliente.id} className="hover:bg-slate-50">
+            <Celula className="font-medium text-slate-900">{cliente.nome}</Celula>
+            <Celula className="text-slate-600">{cliente.telefone}</Celula>
+            <Celula className="text-slate-600">{cliente.email || "—"}</Celula>
+            <Celula direita className="whitespace-nowrap">
+              <Botao variante="texto" onClick={() => setEmEdicao(cliente)}>
+                Editar
+              </Botao>
+              {isAdminLoja && (
+                <Botao
+                  variante="perigo"
+                  className="ml-4"
+                  disabled={moverParaLixeira.isPending}
+                  onClick={() => excluir(cliente)}
+                >
+                  Excluir
+                </Botao>
+              )}
+            </Celula>
+          </tr>
+        )}
       />
 
-      <div className="card overflow-x-auto">
-        {clientes.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-slate-400">
-            Nenhum cliente encontrado.
-          </p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-5 py-3">Nome</th>
-                <th className="px-5 py-3">Telefone</th>
-                <th className="px-5 py-3">E-mail</th>
-                <th className="px-5 py-3 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {clientes.map((c) => (
-                <tr key={c.id} className="hover:bg-slate-50">
-                  <td className="px-5 py-3 font-medium text-slate-900">{c.nome}</td>
-                  <td className="px-5 py-3 text-slate-600">{c.telefone}</td>
-                  <td className="px-5 py-3 text-slate-600">{c.email || "—"}</td>
-                  <td className="px-5 py-3 text-right">
-                    <button
-                      onClick={() => abrirEdicao(c)}
-                      className="text-marca-600 hover:underline"
-                    >
-                      Editar
-                    </button>
-                    {isAdminLoja && (
-                      <button
-                        onClick={() => remover(c.id)}
-                        className="ml-4 text-rose-600 hover:underline"
-                      >
-                        Excluir
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <Paginacao dados={lista} onMudarPagina={setPagina} />
-      </div>
-
       <Modal
-        aberto={modalAberto}
-        titulo={editando ? "Editar cliente" : "Novo cliente"}
-        onFechar={() => setModalAberto(false)}
+        aberto={emEdicao !== undefined}
+        titulo={emEdicao ? "Editar cliente" : "Novo cliente"}
+        onFechar={() => setEmEdicao(undefined)}
       >
-        <form onSubmit={salvar} className="space-y-4">
-          {erro && (
-            <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">
-              {erro}
-            </div>
-          )}
-          <div>
-            <label className="label">Nome *</label>
-            <input
-              className="input"
-              value={form.nome}
-              onChange={(e) => alterar("nome", e.target.value)}
-              required
-            />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="label">Telefone *</label>
-              <input
-                className="input"
-                value={form.telefone}
-                onChange={(e) => alterar("telefone", e.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <label className="label">CNPJ / CPF</label>
-              <input
-                className="input"
-                value={form.cpfCnpj}
-                onChange={(e) => alterar("cpfCnpj", e.target.value)}
-              />
-            </div>
-          </div>
-          <div>
-            <label className="label">E-mail</label>
-            <input
-              type="email"
-              className="input"
-              value={form.email}
-              onChange={(e) => alterar("email", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="label">Endereço</label>
-            <input
-              className="input"
-              value={form.endereco}
-              onChange={(e) => alterar("endereco", e.target.value)}
-            />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="label">Bairro / Distrito</label>
-              <input
-                className="input"
-                value={form.bairro}
-                onChange={(e) => alterar("bairro", e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="label">CEP</label>
-              <input
-                className="input"
-                value={form.cep}
-                onChange={(e) => alterar("cep", e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => setModalAberto(false)}
-            >
-              Cancelar
-            </button>
-            <button type="submit" className="btn-primary">
-              Salvar
-            </button>
-          </div>
-        </form>
+        {/* A chave recria o formulário a cada abertura, com os valores certos. */}
+        <FormularioCliente
+          key={emEdicao?.id ?? "novo"}
+          cliente={emEdicao}
+          onConcluir={() => setEmEdicao(undefined)}
+        />
       </Modal>
     </div>
+  );
+}
+
+function FormularioCliente({ cliente, onConcluir }) {
+  const aviso = useAviso();
+  const salvar = useSalvarCliente();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm({
+    resolver: zodResolver(clienteSchema),
+    defaultValues: cliente
+      ? Object.fromEntries(Object.keys(VAZIO).map((campo) => [campo, cliente[campo] ?? ""]))
+      : VAZIO,
+  });
+
+  function enviar(dados) {
+    salvar.mutate(
+      { id: cliente?.id, dados },
+      {
+        onSuccess: () => {
+          aviso.sucesso(cliente ? "Cliente atualizado." : "Cliente cadastrado.");
+          onConcluir();
+        },
+      }
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit(enviar)} className="space-y-4" noValidate>
+      <Alerta>{salvar.isError && mensagemDeErro(salvar.error, "Erro ao salvar cliente.")}</Alerta>
+      <Campo label="Nome *" erro={errors.nome?.message}>
+        <input className="input" {...register("nome")} />
+      </Campo>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Campo label="Telefone *" erro={errors.telefone?.message}>
+          <input className="input" type="tel" {...register("telefone")} />
+        </Campo>
+        <Campo label="CNPJ / CPF">
+          <input className="input" {...register("cpfCnpj")} />
+        </Campo>
+      </div>
+      <Campo label="E-mail" erro={errors.email?.message}>
+        <input className="input" type="email" {...register("email")} />
+      </Campo>
+      <Campo label="Endereço">
+        <input className="input" {...register("endereco")} />
+      </Campo>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Campo label="Bairro / Distrito">
+          <input className="input" {...register("bairro")} />
+        </Campo>
+        <Campo label="CEP">
+          <input className="input" {...register("cep")} />
+        </Campo>
+      </div>
+      <div className="flex justify-end gap-2 pt-2">
+        <Botao variante="secundario" onClick={onConcluir}>
+          Cancelar
+        </Botao>
+        <Botao type="submit" carregando={salvar.isPending}>
+          Salvar
+        </Botao>
+      </div>
+    </form>
   );
 }

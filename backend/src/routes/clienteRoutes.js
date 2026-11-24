@@ -4,7 +4,9 @@ import {
   buscarPorId,
   criar,
   atualizar,
-  remover,
+  moverParaLixeira,
+  listarLixeira,
+  restaurar,
 } from "../controllers/clienteController.js";
 import {
   authMiddleware,
@@ -16,8 +18,12 @@ import {
 const router = Router();
 router.use(authMiddleware, tenantMiddleware, requireTenant);
 router.get("/", listar);
+// Antes de "/:id", senão "lixeira" seria lido como um id.
+router.get("/lixeira", requireAdminLoja, listarLixeira);
 router.get("/:id", buscarPorId);
 router.post("/", criar);
 router.put("/:id", atualizar);
-router.delete("/:id", requireAdminLoja, remover);
+// DELETE não apaga: move para a lixeira (dá para restaurar).
+router.delete("/:id", requireAdminLoja, moverParaLixeira);
+router.post("/:id/restaurar", requireAdminLoja, restaurar);
 export default router;

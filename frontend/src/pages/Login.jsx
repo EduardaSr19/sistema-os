@@ -1,26 +1,36 @@
 import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
+import { mensagemDeErro } from "../lib/formatos.js";
+import { Alerta } from "../components/ui/Alerta.jsx";
+import { Botao } from "../components/ui/Botao.jsx";
+import { Campo } from "../components/ui/Campo.jsx";
+
+const loginSchema = z.object({
+  email: z.string().trim().email("Informe um e-mail válido."),
+  senha: z.string().min(1, "Informe a senha."),
+});
 
 export function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
-  const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
-  const [carregando, setCarregando] = useState(false);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({ resolver: zodResolver(loginSchema), defaultValues: { email: "", senha: "" } });
 
-  async function enviar(e) {
-    e.preventDefault();
+  async function enviar({ email, senha }) {
     setErro("");
-    setCarregando(true);
     try {
       await login(email, senha);
       navigate("/");
     } catch (err) {
-      setErro(err.response?.data?.error || "Não foi possível entrar.");
-    } finally {
-      setCarregando(false);
+      setErro(mensagemDeErro(err, "Não foi possível entrar."));
     }
   }
 
@@ -31,52 +41,32 @@ export function Login() {
           <span className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-xl bg-marca-500 font-display text-xl font-bold text-tinta-950">
             OS
           </span>
-          <h1 className="font-display text-2xl font-semibold text-white">
-            Assistência Técnica
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Entre para gerenciar as ordens de serviço.
-          </p>
+          <h1 className="font-display text-2xl font-semibold text-white">Assistência Técnica</h1>
+          <p className="mt-1 text-sm text-slate-400">Entre para gerenciar as ordens de serviço.</p>
         </div>
 
-        <form onSubmit={enviar} className="card space-y-4 p-6">
-          {erro && (
-            <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">
-              {erro}
-            </div>
-          )}
-          <div>
-            <label className="label" htmlFor="email">
-              E-mail
-            </label>
+        <form onSubmit={handleSubmit(enviar)} className="card space-y-4 p-6" noValidate>
+          <Alerta>{erro}</Alerta>
+          <Campo label="E-mail" erro={errors.email?.message}>
+            <input type="email" className="input" autoComplete="email" {...register("email")} />
+          </Campo>
+          <Campo label="Senha" erro={errors.senha?.message}>
             <input
-              id="email"
-              type="email"
-              className="input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor="senha">
-              Senha
-            </label>
-            <input
-              id="senha"
               type="password"
               className="input"
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
-              required
+              autoComplete="current-password"
+              {...register("senha")}
             />
-          </div>
-          <button type="submit" className="btn-primary w-full" disabled={carregando}>
-            {carregando ? "Entrando…" : "Entrar"}
-          </button>
+          </Campo>
+          <Botao
+            type="submit"
+            className="w-full"
+            carregando={isSubmitting}
+            textoCarregando="Entrando…"
+          >
+            Entrar
+          </Botao>
         </form>
-
-
       </div>
     </div>
   );

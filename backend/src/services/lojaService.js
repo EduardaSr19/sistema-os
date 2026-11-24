@@ -3,6 +3,9 @@ import { prismaDeTodasAsLojas as prisma } from "../lib/prismaLoja.js";
 import { ErroApp } from "../lib/erros.js";
 
 // Gestão das lojas: só o SUPERADMIN acessa, por isso usa o acesso sem filtro de loja.
+// Esse acesso também não esconde a lixeira: as contagens tiram os itens excluídos.
+const ATIVOS = { deletedAt: null };
+const CONTAGEM_DE_ATIVOS = { ordens: { where: ATIVOS }, clientes: { where: ATIVOS } };
 
 export async function listar() {
   // Só o que a tabela mostra: o logo (base64) e os dados de cadastro ficam
@@ -13,7 +16,7 @@ export async function listar() {
       id: true,
       nome: true,
       ativa: true,
-      _count: { select: { ordens: true, clientes: true, users: true } },
+      _count: { select: { ...CONTAGEM_DE_ATIVOS, users: true } },
     },
   });
 }
@@ -23,7 +26,7 @@ export async function buscarPorId(id) {
     where: { id },
     include: {
       users: { select: { id: true, nome: true, email: true, role: true } },
-      _count: { select: { ordens: true, clientes: true } },
+      _count: { select: CONTAGEM_DE_ATIVOS },
     },
   });
   if (!loja) throw new ErroApp(404, "Loja não encontrada.");
@@ -51,7 +54,7 @@ export async function criarUsuario(lojaId, { nome, email, senha, role }) {
 export async function resumoGeral() {
   const lojas = await prisma.loja.findMany({
     where: { ativa: true },
-    select: { id: true, nome: true, _count: { select: { ordens: true, clientes: true } } },
+    select: { id: true, nome: true, _count: { select: CONTAGEM_DE_ATIVOS } },
     orderBy: { nome: "asc" },
   });
 
@@ -60,12 +63,13 @@ export async function resumoGeral() {
       const [porStatus, faturamento] = await Promise.all([
         prisma.ordemServico.groupBy({
           by: ["status"],
-          where: { lojaId: loja.id },
+          where: { lojaId: loja.id, ...ATIVOS },
           _count: { _all: true },
         }),
         // Soma o total já com descontos, o mesmo valor impresso no comprovante.
+        // OS na lixeira não entram no faturamento.
         prisma.ordemServico.aggregate({
-          where: { lojaId: loja.id, status: "ENTREGUE" },
+          where: { lojaId: loja.id, status: "ENTREGUE", ...ATIVOS },
           _sum: { valorTotal: true },
         }),
       ]);

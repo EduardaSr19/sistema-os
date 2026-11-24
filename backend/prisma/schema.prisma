@@ -38,6 +38,7 @@ model Loja {
   users     User[]
   clientes  Cliente[]
   ordens    OrdemServico[]
+  historicoOS HistoricoOS[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -51,6 +52,9 @@ model User {
   loja      Loja?    @relation(fields: [lojaId], references: [id])
   lojaId    String?
   ordens    OrdemServico[] @relation("TecnicoResponsavel")
+  alteracoesDeStatus HistoricoOS[]
+  ordensExcluidas    OrdemServico[] @relation("OrdensExcluidas")
+  clientesExcluidos  Cliente[]      @relation("ClientesExcluidos")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -69,6 +73,10 @@ model Cliente {
   bairro    String?
   cep       String?
   ordens    OrdemServico[]
+  // Lixeira: preenchido ao "excluir". O registro continua no banco e pode ser restaurado.
+  deletedAt     DateTime?
+  excluidoPor   User?     @relation("ClientesExcluidos", fields: [excluidoPorId], references: [id], onDelete: SetNull)
+  excluidoPorId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -113,10 +121,36 @@ model OrdemServico {
   dataEntrada           DateTime @default(now())
   dataPrevisao          DateTime?
   dataEntrega           DateTime?
+  historico             HistoricoOS[]
+  // Lixeira: preenchido ao "excluir". O registro continua no banco e pode ser restaurado.
+  deletedAt             DateTime?
+  excluidoPor           User?    @relation("OrdensExcluidas", fields: [excluidoPorId], references: [id], onDelete: SetNull)
+  excluidoPorId         String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
   @@unique([lojaId, numero])
   @@index([lojaId, status])
   @@index([clienteId])
+}
+
+// Auditoria: cada mudança de status de uma OS, com quem fez e quando.
+// Só recebe inserções (nunca é editado). Gravado na mesma transação da mudança.
+model HistoricoOS {
+  id             String       @id @default(uuid())
+  // lojaId repetido aqui para o filtro automático de loja (lib/prismaLoja.js).
+  loja           Loja         @relation(fields: [lojaId], references: [id])
+  lojaId         String
+  ordem          OrdemServico @relation(fields: [ordemId], references: [id], onDelete: Cascade)
+  ordemId        String
+  // null na criação da OS (não havia status anterior).
+  statusAnterior StatusOS?
+  statusNovo     StatusOS
+  // null se o usuário for removido: o registro da mudança continua.
+  usuario        User?        @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  usuarioId      String?
+  createdAt      DateTime     @default(now())
+
+  @@index([ordemId, createdAt])
+  @@index([lojaId])
 }

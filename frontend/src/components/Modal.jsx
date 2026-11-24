@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 
 export function Modal({ aberto, titulo, onFechar, children }) {
   if (!aberto) return null;
@@ -19,7 +20,7 @@ export function Modal({ aberto, titulo, onFechar, children }) {
             className="text-slate-400 hover:text-slate-600"
             aria-label="Fechar"
           >
-            ✕
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
         <div className="overflow-y-auto px-6 py-5">{children}</div>
