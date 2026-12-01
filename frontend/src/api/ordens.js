@@ -10,6 +10,7 @@ export const chavesOrdens = {
   historico: (id) => ["ordens", "historico", id],
   lixeira: (filtros) => ["ordens", "lixeira", filtros],
   resumo: ["ordens", "resumo"],
+  faturamentoMensal: ["ordens", "faturamento-mensal"],
 };
 
 export function useOrdens(filtros) {
@@ -42,6 +43,16 @@ export function useResumoOrdens() {
   return useQuery({
     queryKey: chavesOrdens.resumo,
     queryFn: () => api.get("/ordens/resumo").then((r) => r.data),
+  });
+}
+
+// [{ mes: "2026-11", valor: 1234.5 }, ...] dos últimos 12 meses. Só o admin da loja
+// pode pedir (a API devolve 403 ao técnico), por isso o `habilitado`.
+export function useFaturamentoMensal({ habilitado }) {
+  return useQuery({
+    queryKey: chavesOrdens.faturamentoMensal,
+    queryFn: () => api.get("/ordens/faturamento-mensal").then((r) => r.data),
+    enabled: habilitado,
   });
 }
 

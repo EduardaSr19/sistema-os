@@ -3,6 +3,7 @@ import { StatusOS } from "@prisma/client";
 import { buildComprovante } from "../lib/comprovante.js";
 import { capturarErros } from "../lib/capturarErros.js";
 import { lerPaginacao } from "../lib/paginacao.js";
+import { SITUACOES } from "../lib/situacoes.js";
 import * as ordemService from "../services/ordemService.js";
 
 // Os status válidos vêm do enum StatusOS do schema.prisma (fonte única no backend).
@@ -40,6 +41,7 @@ const ordemSchema = z.object({
 
 const filtrosSchema = z.object({
   status: statusSchema.optional(),
+  situacao: z.enum(SITUACOES).optional(),
   busca: z.string().trim().optional(),
 });
 
@@ -97,4 +99,8 @@ export const comprovante = capturarErros(async (req, res) => {
 
 export const resumo = capturarErros(async (req, res) => {
   res.json(await ordemService.resumo(req.lojaId));
+});
+
+export const faturamentoMensal = capturarErros(async (req, res) => {
+  res.json(await ordemService.faturamentoMensal(req.lojaId));
 });

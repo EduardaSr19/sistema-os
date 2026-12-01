@@ -15,7 +15,7 @@ export function SeletorCliente({ id, cliente, onSelecionar }) {
 
   if (cliente) {
     return (
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-300 bg-superficie px-3 py-2 text-sm">
         <span className="text-slate-800">
           {cliente.nome} — {cliente.telefone}
         </span>

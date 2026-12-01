@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Wrench } from "lucide-react";
 import { abrirComprovante, useOrdens } from "../api/ordens.js";
 import { useListaPaginada } from "../hooks/useListaPaginada.js";
-import { STATUS_CONFIG, STATUS_LIST } from "../lib/status.js";
+import { SITUACAO_CONFIG, STATUS_CONFIG, STATUS_LIST } from "../lib/status.js";
+import { BotaoWhatsApp } from "../components/BotaoWhatsApp.jsx";
 import { LinkNovaOrdem } from "../components/LinkNovaOrdem.jsx";
 import { Paginacao } from "../components/Paginacao.jsx";
 import { SeletorStatus } from "../components/SeletorStatus.jsx";
@@ -22,12 +22,32 @@ const COLUNAS = [
   { titulo: "Ações", direita: true },
 ];
 
+// O filtro fica na URL (/ordens?situacao=atrasadas ou ?status=EM_REPARO): os cards
+// do painel levam direto para a lista filtrada, e o link pode ser compartilhado.
+// Valores desconhecidos na URL são ignorados.
+function useFiltroDaUrl() {
+  const [parametros, setParametros] = useSearchParams();
+  const status = parametros.get("status");
+  const situacao = parametros.get("situacao");
+  const filtro = {
+    status: STATUS_CONFIG[status] ? status : undefined,
+    situacao: SITUACAO_CONFIG[situacao] ? situacao : undefined,
+  };
+  // aplicar({ situacao }) troca a URL inteira: um filtro por vez, um substitui o outro.
+  return { filtro, aplicar: setParametros };
+}
+
+function rotuloDoFiltro({ status, situacao }) {
+  if (status) return STATUS_CONFIG[status].label;
+  if (situacao) return SITUACAO_CONFIG[situacao].label;
+  return null;
+}
+
 export function OrdensServico() {
   const aviso = useAviso();
-  const [filtroStatus, setFiltroStatus] = useState("");
-  const { consulta, itens, setPagina } = useListaPaginada(useOrdens, {
-    status: filtroStatus || undefined,
-  });
+  const { filtro, aplicar } = useFiltroDaUrl();
+  const { consulta, itens, setPagina } = useListaPaginada(useOrdens, filtro);
+  const rotulo = rotuloDoFiltro(filtro);
 
   function imprimir(id) {
     abrirComprovante(id).catch(() => aviso.erro("Não foi possível gerar o comprovante."));
@@ -40,18 +60,24 @@ export function OrdensServico() {
         <LinkNovaOrdem />
       </div>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por status">
-        <FiltroStatus ativo={filtroStatus === ""} onClick={() => setFiltroStatus("")}>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar ordens">
+        <Filtro ativo={!rotulo} onClick={() => aplicar({})}>
           Todas
-        </FiltroStatus>
-        {STATUS_LIST.map((status) => (
-          <FiltroStatus
-            key={status}
-            ativo={filtroStatus === status}
-            onClick={() => setFiltroStatus(status)}
+        </Filtro>
+        {Object.entries(SITUACAO_CONFIG).map(([situacao, config]) => (
+          <Filtro
+            key={situacao}
+            ativo={filtro.situacao === situacao}
+            onClick={() => aplicar({ situacao })}
           >
+            {config.label}
+          </Filtro>
+        ))}
+        <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+        {STATUS_LIST.map((status) => (
+          <Filtro key={status} ativo={filtro.status === status} onClick={() => aplicar({ status })}>
             {STATUS_CONFIG[status].label}
-          </FiltroStatus>
+          </Filtro>
         ))}
       </div>
 
@@ -60,13 +86,13 @@ export function OrdensServico() {
         consulta={consulta}
         itens={itens}
         vazio={
-          filtroStatus ? (
+          rotulo ? (
             <EstadoVazio
               icone={Wrench}
-              titulo={`Nenhuma ordem "${STATUS_CONFIG[filtroStatus].label}"`}
-              descricao="Nenhuma ordem está com este status agora."
+              titulo={`Nenhuma ordem em "${rotulo}"`}
+              descricao="Nenhuma ordem se encaixa neste filtro agora."
               acao={
-                <Botao variante="secundario" onClick={() => setFiltroStatus("")}>
+                <Botao variante="secundario" onClick={() => aplicar({})}>
                   Ver todas as ordens
                 </Botao>
               }
@@ -97,13 +123,14 @@ export function OrdensServico() {
             <Celula>
               <SeletorStatus ordem={ordem} />
             </Celula>
-            <Celula direita className="whitespace-nowrap">
+            <Celula direita className="space-x-4 whitespace-nowrap">
+              <BotaoWhatsApp ordem={ordem} variante="texto" />
               <Botao variante="neutro" onClick={() => imprimir(ordem.id)}>
                 Comprovante
               </Botao>
               <Link
                 to={`/ordens/${ordem.id}`}
-                className="ml-4 font-medium text-marca-600 hover:underline"
+                className="font-medium text-marca-600 hover:underline"
               >
                 Detalhes
               </Link>
@@ -115,14 +142,14 @@ export function OrdensServico() {
   );
 }
 
-function FiltroStatus({ ativo, onClick, children }) {
+function Filtro({ ativo, onClick, children }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={ativo}
       className={`rounded-full px-3 py-1 text-sm ring-1 ${
-        ativo ? "bg-tinta-900 text-white ring-tinta-900" : "bg-white text-slate-600 ring-slate-200"
+        ativo ? "bg-slate-900 text-slate-50 ring-slate-900" : "bg-superficie text-slate-600 ring-slate-200"
       }`}
     >
       {children}

@@ -4,7 +4,6 @@ import {
   buscarPorId,
   criar,
   atualizar,
-  criarUsuario,
   resumoGeral,
 } from "../controllers/lojaController.js";
 import { authMiddleware, requireRole } from "../middlewares/auth.js";
@@ -17,5 +16,4 @@ router.get("/", listar);
 router.get("/:id", buscarPorId);
 router.post("/", criar);
 router.put("/:id", atualizar);
-router.post("/:id/usuarios", criarUsuario);
 export default router;

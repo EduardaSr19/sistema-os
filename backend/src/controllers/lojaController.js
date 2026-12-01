@@ -27,13 +27,6 @@ const lojaSchema = z.object({
   ativa: z.boolean().optional(),
 });
 
-const usuarioSchema = z.object({
-  nome: z.string().min(2),
-  email: z.string().email(),
-  senha: z.string().min(6),
-  role: z.enum(["ADMIN_LOJA", "TECNICO"]).default("ADMIN_LOJA"),
-});
-
 export const listar = capturarErros(async (_req, res) => {
   res.json(await lojaService.listar());
 });
@@ -50,11 +43,6 @@ export const criar = capturarErros(async (req, res) => {
 export const atualizar = capturarErros(async (req, res) => {
   const dados = lojaSchema.partial().parse(req.body);
   res.json(await lojaService.atualizar(req.params.id, dados));
-});
-
-export const criarUsuario = capturarErros(async (req, res) => {
-  const dados = usuarioSchema.parse(req.body);
-  res.status(201).json(await lojaService.criarUsuario(req.params.id, dados));
 });
 
 export const resumoGeral = capturarErros(async (_req, res) => {

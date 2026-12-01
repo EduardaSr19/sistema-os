@@ -27,7 +27,7 @@ describe.skipIf(!temBanco)("API com banco", () => {
   }
 
   // Cria uma loja com um admin, um técnico e um cliente.
-  // api = agente do admin; apiTecnico = agente do técnico.
+  // api = agente do admin; apiTecnico = agente do técnico (admin e tecnico são os usuários).
   async function criarLoja(nome) {
     const sufixo = randomUUID();
     const loja = await prisma.loja.create({ data: { nome: `${nome} ${sufixo}` } });
@@ -46,7 +46,7 @@ describe.skipIf(!temBanco)("API com banco", () => {
     const cliente = await prisma.cliente.create({
       data: { nome: "Cliente", telefone: "11999990000", lojaId: loja.id },
     });
-    return { loja, cliente, api: agente(admin), apiTecnico: agente(tecnico) };
+    return { loja, cliente, admin, tecnico, api: agente(admin), apiTecnico: agente(tecnico) };
   }
 
   function novaOrdem(clienteId, extra = {}) {
@@ -304,6 +304,250 @@ describe.skipIf(!temBanco)("API com banco", () => {
       const lixeiraA = await lojas.a.api.get("/api/ordens/lixeira?porPagina=100");
       expect(lixeiraA.body.itens.map((o) => o.id)).not.toContain(ordemB.id);
       expect((await lojas.a.api.post(`/api/ordens/${ordemB.id}/restaurar`)).status).toBe(404);
+    });
+  });
+
+  describe("painel", () => {
+    // Loja própria, para as contagens não dependerem dos outros testes.
+    beforeAll(async () => {
+      lojas.c = await criarLoja("Loja C");
+    });
+
+    // "2026-11-23": o dia (calendário de São Paulo) deslocado em `dias`.
+    const formatoDia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" });
+    const dia = (dias) => formatoDia.format(new Date(Date.now() + dias * 24 * 60 * 60 * 1000));
+    const diasAtras = (dias) => new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+
+    async function criarOrdemC(extra) {
+      const { body } = await lojas.c.api.post("/api/ordens", novaOrdem(lojas.c.cliente.id, extra));
+      return body;
+    }
+    const idsDaLista = async (query) =>
+      (await lojas.c.api.get(`/api/ordens?porPagina=100&${query}`)).body.itens.map((o) => o.id);
+
+    test("cards e lista contam atrasadas, paradas e em andamento com a mesma regra", async () => {
+      const atrasada = await criarOrdemC({ status: "EM_REPARO", dataPrevisao: dia(-1) });
+      await criarOrdemC({ status: "EM_REPARO", dataPrevisao: dia(0) }); // vence hoje: em dia
+      await criarOrdemC({ status: "CONCLUIDA", dataPrevisao: dia(-1) }); // pronta: não atrasa
+      const parada = await criarOrdemC({ status: "CONCLUIDA" });
+      const entregue = await criarOrdemC({ status: "ENTREGUE" });
+      await prisma.ordemServico.updateMany({
+        where: { id: { in: [parada.id, entregue.id] } },
+        data: { dataEntrada: diasAtras(100) },
+      });
+
+      const { body: resumo } = await lojas.c.api.get("/api/ordens/resumo");
+      expect(resumo.porSituacao).toEqual({ em_andamento: 2, atrasadas: 1, paradas: 1 });
+
+      expect(await idsDaLista("situacao=atrasadas")).toEqual([atrasada.id]);
+      expect(await idsDaLista("situacao=paradas")).toEqual([parada.id]);
+      expect(await idsDaLista("situacao=em_andamento")).toHaveLength(2);
+      // Status e situação juntos se somam (E), não se sobrescrevem.
+      expect(await idsDaLista("situacao=paradas&status=EM_REPARO")).toEqual([]);
+      expect((await lojas.c.api.get("/api/ordens?situacao=qualquer")).status).toBe(400);
+    });
+
+    test("faturamento mensal soma as entregas de cada mês; o técnico não vê", async () => {
+      const antes = (await lojas.c.api.get("/api/ordens/faturamento-mensal")).body;
+      const valorAtual = antes.at(-1).valor;
+
+      await criarOrdemC({ status: "ENTREGUE", valorServicos: 100 });
+      await criarOrdemC({ status: "ENTREGUE", valorServicos: 50.1, descontoValor: 0.2 });
+      await criarOrdemC({ status: "CONCLUIDA", valorServicos: 999 }); // ainda não entregue
+      const antiga = await criarOrdemC({ status: "ENTREGUE", valorServicos: 70 });
+      await prisma.ordemServico.update({
+        where: { id: antiga.id },
+        data: { dataEntrega: diasAtras(400) }, // fora dos 12 meses
+      });
+
+      const { status, body } = await lojas.c.api.get("/api/ordens/faturamento-mensal");
+      expect(status).toBe(200);
+      expect(body).toHaveLength(12);
+      expect(body.at(-1)).toEqual({ mes: dia(0).slice(0, 7), valor: valorAtual + 149.9 });
+      expect(body.map((m) => m.valor).reduce((a, b) => a + b)).toBeCloseTo(valorAtual + 149.9);
+
+      expect((await lojas.c.apiTecnico.get("/api/ordens/faturamento-mensal")).status).toBe(403);
+    });
+  });
+
+  describe("senha esquecida (o admin redefine)", () => {
+    const entrar = (email, senha) => request(app).post("/api/auth/login").send({ email, senha });
+
+    test("senha temporária só libera a troca; depois da troca, tudo volta ao normal", async () => {
+      const { tecnico, api, apiTecnico } = lojas.a;
+      const { status, body } = await api.post(`/api/usuarios/${tecnico.id}/redefinir-senha`);
+      expect(status).toBe(200);
+      expect(body.senhaTemporaria).toMatch(/^[a-zA-Z2-9]{10}$/);
+
+      const login = await entrar(tecnico.email, body.senhaTemporaria);
+      expect(login.status).toBe(200);
+      expect(login.body.user).toMatchObject({ trocarSenha: true });
+      expect(login.body.user.senha).toBeUndefined();
+
+      // Enquanto não troca, o resto da API fica fechado.
+      const bloqueado = await apiTecnico.get("/api/ordens");
+      expect(bloqueado.status).toBe(403);
+      expect(bloqueado.body.codigo).toBe("TROCAR_SENHA");
+      expect((await apiTecnico.get("/api/auth/me")).status).toBe(200);
+
+      const trocar = (senhaAtual, novaSenha) =>
+        apiTecnico.put("/api/auth/senha", { senhaAtual, novaSenha });
+      expect((await trocar("errada", "nova-senha-1")).status).toBe(400);
+      expect((await trocar(body.senhaTemporaria, body.senhaTemporaria)).status).toBe(400);
+      expect((await trocar(body.senhaTemporaria, "123")).status).toBe(400); // curta demais
+      const trocou = await trocar(body.senhaTemporaria, "nova-senha-1");
+      expect(trocou.status).toBe(200);
+      expect(trocou.body.trocarSenha).toBe(false);
+
+      expect((await apiTecnico.get("/api/ordens")).status).toBe(200);
+      expect((await entrar(tecnico.email, body.senhaTemporaria)).status).toBe(401);
+      expect((await entrar(tecnico.email, "nova-senha-1")).status).toBe(200);
+    });
+
+    test("só o admin redefine, só da própria loja e nunca a própria senha", async () => {
+      const { admin, tecnico, api, apiTecnico } = lojas.a;
+      expect((await apiTecnico.post(`/api/usuarios/${admin.id}/redefinir-senha`)).status).toBe(403);
+      expect((await api.post(`/api/usuarios/${lojas.b.tecnico.id}/redefinir-senha`)).status).toBe(
+        404,
+      );
+      expect((await api.post(`/api/usuarios/${admin.id}/redefinir-senha`)).status).toBe(400);
+
+      const equipe = await api.get("/api/usuarios");
+      expect(equipe.body.map((u) => u.id).sort()).toEqual([admin.id, tecnico.id].sort());
+      expect(equipe.body[0].senha).toBeUndefined();
+      expect((await apiTecnico.get("/api/usuarios")).status).toBe(403);
+    });
+  });
+
+  describe("configurações da loja", () => {
+    test("OS nova recebe os padrões da loja; só o admin altera", async () => {
+      const { api, apiTecnico, cliente } = lojas.b;
+      const padrao = await apiTecnico.get("/api/configuracoes");
+      expect(padrao.status).toBe(200);
+      expect(padrao.body.garantiaMeses).toBe(3);
+      expect(padrao.body.termoGarantia).toContain("{garantia}");
+
+      const novas = { garantiaMeses: 6, termoGarantia: "{garantia} na peça.", observacoes: "" };
+      expect((await apiTecnico.put("/api/configuracoes", novas)).status).toBe(403);
+      const salvo = await api.put("/api/configuracoes", novas);
+      expect(salvo.status).toBe(200);
+      expect(salvo.body).toEqual(novas);
+
+      // Sem termo/garantia/observações no corpo, a OS usa os da loja.
+      const { body: ordem } = await api.post("/api/ordens", novaOrdem(cliente.id));
+      expect(ordem).toMatchObject(novas);
+      // O que vier no corpo vale mais que o padrão.
+      const { body: propria } = await api.post(
+        "/api/ordens",
+        novaOrdem(cliente.id, { garantiaMeses: 1, observacoes: "Trouxe capinha." }),
+      );
+      expect(propria).toMatchObject({ garantiaMeses: 1, observacoes: "Trouxe capinha." });
+
+      // As configurações de uma loja não vazam para a outra.
+      expect((await lojas.a.api.get("/api/configuracoes")).body.garantiaMeses).toBe(3);
+      expect((await api.put("/api/configuracoes", { ...novas, garantiaMeses: -1 })).status).toBe(
+        400,
+      );
+    });
+
+    test("comprovante sai com o termo da loja e o prazo da OS", async () => {
+      const { api, cliente } = lojas.b;
+      const { body: ordem } = await api.post(
+        "/api/ordens",
+        novaOrdem(cliente.id, { garantiaMeses: 12, termoGarantia: "" }),
+      );
+      const pdf = await api.get(`/api/ordens/${ordem.id}/comprovante`).buffer(true);
+      expect(pdf.status).toBe(200);
+      expect(pdf.headers["content-type"]).toMatch(/pdf/);
+    });
+  });
+
+  describe("gestão da equipe", () => {
+    const entrar = (email, senha) => request(app).post("/api/auth/login").send({ email, senha });
+    const emailNovo = () => `novo-${randomUUID()}@teste.local`;
+
+    test("admin cria técnico com senha temporária; o técnico não cria ninguém", async () => {
+      const { api, apiTecnico, loja } = lojas.a;
+      const email = emailNovo();
+      const { status, body } = await api.post("/api/usuarios", { nome: "Carla", email });
+      expect(status).toBe(201);
+      expect(body.usuario).toMatchObject({ nome: "Carla", role: "TECNICO", trocarSenha: true });
+      expect(body.senhaTemporaria).toMatch(/^[a-zA-Z2-9]{10}$/);
+      expect(body.usuario.senha).toBeUndefined();
+
+      const noBanco = await prisma.user.findUnique({ where: { id: body.usuario.id } });
+      expect(noBanco.lojaId).toBe(loja.id);
+      expect((await api.post("/api/usuarios", { nome: "Outra", email })).status).toBe(409);
+      expect(
+        (await apiTecnico.post("/api/usuarios", { nome: "X", email: emailNovo() })).status,
+      ).toBe(403);
+    });
+
+    test("desativar encerra a sessão aberta e bloqueia o login; reativar devolve o acesso", async () => {
+      const { api } = lojas.a;
+      const { body } = await api.post("/api/usuarios", { nome: "Davi", email: emailNovo() });
+      const davi = await prisma.user.update({
+        where: { id: body.usuario.id },
+        data: { trocarSenha: false },
+      });
+      const apiDavi = agente(davi);
+      expect((await apiDavi.get("/api/ordens")).status).toBe(200);
+
+      const desativado = await api.put(`/api/usuarios/${davi.id}`, { ativo: false });
+      expect(desativado.body.ativo).toBe(false);
+      expect((await apiDavi.get("/api/ordens")).status).toBe(401);
+      const login = await entrar(davi.email, body.senhaTemporaria);
+      expect(login.status).toBe(403);
+      expect(login.body.error).toMatch(/desativado/);
+
+      await api.put(`/api/usuarios/${davi.id}`, {
+        ativo: true,
+        role: "ADMIN_LOJA",
+        nome: "Davi S.",
+      });
+      expect((await apiDavi.get("/api/ordens")).status).toBe(200);
+      expect((await apiDavi.get("/api/usuarios")).status).toBe(200); // virou admin
+    });
+
+    test("ninguém muda o próprio perfil nem se desativa; outra loja não é alcançada", async () => {
+      const { admin, api } = lojas.a;
+      expect((await api.put(`/api/usuarios/${admin.id}`, { ativo: false })).status).toBe(400);
+      expect((await api.put(`/api/usuarios/${admin.id}`, { role: "TECNICO" })).status).toBe(400);
+      expect((await api.put(`/api/usuarios/${admin.id}`, { nome: "Admin A" })).status).toBe(200);
+      expect((await api.put(`/api/usuarios/${lojas.b.tecnico.id}`, { nome: "Hack" })).status).toBe(
+        404,
+      );
+      expect(
+        (await api.put(`/api/usuarios/${lojas.a.tecnico.id}`, { role: "SUPERADMIN" })).status,
+      ).toBe(400);
+    });
+
+    test("SUPERADMIN cria usuário numa loja e edita qualquer usuário de loja", async () => {
+      const superadmin = await prisma.user.create({
+        data: { nome: "Super", email: emailNovo(), senha: "-", role: "SUPERADMIN" },
+      });
+      try {
+        const apiSuper = agente(superadmin);
+        const criado = await apiSuper.post(`/api/usuarios?lojaId=${lojas.b.loja.id}`, {
+          nome: "Elisa",
+          email: emailNovo(),
+          role: "ADMIN_LOJA",
+        });
+        expect(criado.status).toBe(201);
+        const equipeB = await lojas.b.api.get("/api/usuarios");
+        expect(equipeB.body.map((u) => u.id)).toContain(criado.body.usuario.id);
+
+        const editado = await apiSuper.put(`/api/usuarios/${criado.body.usuario.id}`, {
+          nome: "Elisa R.",
+        });
+        expect(editado.body.nome).toBe("Elisa R.");
+        // Sem loja informada, criar não sabe onde colocar o usuário.
+        expect(
+          (await apiSuper.post("/api/usuarios", { nome: "Y", email: emailNovo() })).status,
+        ).toBe(400);
+      } finally {
+        await prisma.user.delete({ where: { id: superadmin.id } });
+      }
     });
   });
 });

@@ -16,4 +16,13 @@ export const STATUS_CONFIG = {
 export const STATUS_LIST = Object.keys(STATUS_CONFIG);
 
 // Status contados como "em andamento" nos painéis.
+// Cópia de backend/src/lib/situacoes.js (o teste de consistência confere).
 export const STATUS_EM_ANDAMENTO = ["EM_ANALISE", "AGUARDANDO_APROVACAO", "APROVADA", "EM_REPARO"];
+
+// Recortes calculados pela API (filtro ?situacao= e resumo.porSituacao).
+// As chaves precisam bater com SITUACOES em backend/src/lib/situacoes.js.
+export const SITUACAO_CONFIG = {
+  em_andamento: { label: "Em andamento" },
+  atrasadas: { label: "Atrasadas", descricao: "Passaram da data de previsão" },
+  paradas: { label: "Paradas há +90 dias", descricao: "Prazo de retirada do termo de garantia" },
+};

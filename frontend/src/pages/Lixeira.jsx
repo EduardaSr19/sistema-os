@@ -40,8 +40,8 @@ export function Lixeira() {
             onClick={() => setAba(item.id)}
             className={`rounded-full px-3 py-1 text-sm ring-1 ${
               aba === item.id
-                ? "bg-tinta-900 text-white ring-tinta-900"
-                : "bg-white text-slate-600 ring-slate-200"
+                ? "bg-slate-900 text-slate-50 ring-slate-900"
+                : "bg-superficie text-slate-600 ring-slate-200"
             }`}
           >
             {item.titulo}

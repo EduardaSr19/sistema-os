@@ -7,12 +7,7 @@ import { SeletorCliente } from "./SeletorCliente.jsx";
 import { Campo } from "./ui/Campo.jsx";
 import { Botao } from "./ui/Botao.jsx";
 import { Alerta } from "./ui/Alerta.jsx";
-
-const TERMO_PADRAO =
-  "3 meses de garantia contra defeito de fábrica na peça ou serviço realizado. " +
-  "A garantia não cobre aparelhos molhados ou danificados após o serviço.";
-const OBS_PADRAO =
-  "Aparelhos não retirados dentro do prazo de 90 dias estarão sujeitos a desmontagem, reciclagem e venda!";
+import { PreviaDoTermo } from "./PreviaDoTermo.jsx";
 
 // Validação na tela, para avisar antes de enviar. A regra que vale é a da API.
 const texto = z.string().trim();
@@ -67,14 +62,16 @@ const VAZIO = {
   valorServicos: "",
   descontoValor: "",
   descontoPercentual: "",
-  garantiaMeses: 3,
-  termoGarantia: TERMO_PADRAO,
-  observacoes: OBS_PADRAO,
+  garantiaMeses: 0,
+  termoGarantia: "",
+  observacoes: "",
 };
 
 // Converte a OS da API para os campos do formulário (null vira "" nos inputs).
-function ordemParaFormulario(ordem) {
-  if (!ordem) return VAZIO;
+// OS nova começa com os padrões da loja ({ garantiaMeses, termoGarantia, observacoes },
+// definidos em Configurações).
+function ordemParaFormulario(ordem, padroes) {
+  if (!ordem) return { ...VAZIO, ...padroes };
   const campos = Object.fromEntries(
     Object.keys(VAZIO).map((campo) => [campo, ordem[campo] ?? VAZIO[campo]])
   );
@@ -83,7 +80,7 @@ function ordemParaFormulario(ordem) {
 
 // Formulário de criação/edição da OS. Quem usa decide o que fazer ao salvar.
 // onSalvar recebe os dados no formato da API (com clienteId).
-export function FormularioOrdem({ ordem, onSalvar, salvando, erroAoSalvar }) {
+export function FormularioOrdem({ ordem, padroes, onSalvar, salvando, erroAoSalvar }) {
   const {
     register,
     control,
@@ -91,7 +88,11 @@ export function FormularioOrdem({ ordem, onSalvar, salvando, erroAoSalvar }) {
     formState: { errors },
   } = useForm({
     resolver: zodResolver(ordemSchema),
-    defaultValues: ordemParaFormulario(ordem),
+    defaultValues: ordemParaFormulario(ordem, padroes),
+  });
+  const [garantiaMeses, termoGarantia] = useWatch({
+    control,
+    name: ["garantiaMeses", "termoGarantia"],
   });
 
   // Prévia do total, recalculada a cada digitação (a API grava o valor final).
@@ -226,7 +227,7 @@ export function FormularioOrdem({ ordem, onSalvar, salvando, erroAoSalvar }) {
         </div>
         <div className="flex items-center justify-between rounded-lg bg-marca-50 px-4 py-2 ring-1 ring-marca-400">
           <span className="text-sm font-semibold text-marca-700">Total</span>
-          <span className="font-display text-lg font-bold text-tinta-900">{moeda(total)}</span>
+          <span className="font-display text-lg font-bold text-slate-900">{moeda(total)}</span>
         </div>
       </Secao>
 
@@ -235,9 +236,12 @@ export function FormularioOrdem({ ordem, onSalvar, salvando, erroAoSalvar }) {
           <Campo label="Garantia (meses)" erro={errors.garantiaMeses?.message}>
             <input type="number" min="0" className="input" {...register("garantiaMeses")} />
           </Campo>
-          <Campo label="Termo de garantia">
-            <textarea className="input" rows={2} {...register("termoGarantia")} />
-          </Campo>
+          <div>
+            <Campo label="Termo de garantia">
+              <textarea className="input" rows={2} {...register("termoGarantia")} />
+            </Campo>
+            <PreviaDoTermo termo={termoGarantia} meses={garantiaMeses} />
+          </div>
         </div>
       </Secao>
 

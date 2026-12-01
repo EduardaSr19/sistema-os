@@ -33,6 +33,12 @@ model Loja {
   responsavel String?
   logo      String?  @db.Text
   ativa     Boolean  @default(true)
+  // Configurações: valores que vêm preenchidos em cada OS nova.
+  // Textos null = usar o padrão do sistema (services/configuracaoService.js);
+  // "" = a loja não quer o texto.
+  garantiaMesesPadrao Int     @default(3)
+  termoGarantiaPadrao String? @db.Text
+  observacoesPadrao   String? @db.Text
   // Contador da numeração das OS desta loja (incrementado de forma atômica).
   ultimoNumeroOS Int @default(0)
   users     User[]
@@ -48,6 +54,12 @@ model User {
   nome      String
   email     String   @unique
   senha     String
+  // true depois que um admin redefine a senha: o usuário entra com a senha
+  // temporária e só consegue usar o sistema depois de criar uma nova.
+  trocarSenha Boolean @default(false)
+  // Desativado não entra nem usa a API, mas continua no histórico das OS
+  // (por isso não se exclui usuário).
+  ativo     Boolean  @default(true)
   role      Role     @default(TECNICO)
   loja      Loja?    @relation(fields: [lojaId], references: [id])
   lojaId    String?

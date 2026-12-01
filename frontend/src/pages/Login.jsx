@@ -3,11 +3,13 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useNavigate } from "react-router-dom";
+import { Info } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 import { mensagemDeErro } from "../lib/formatos.js";
 import { Alerta } from "../components/ui/Alerta.jsx";
 import { Botao } from "../components/ui/Botao.jsx";
 import { Campo } from "../components/ui/Campo.jsx";
+import { CampoSenha } from "../components/ui/CampoSenha.jsx";
 
 const loginSchema = z.object({
   email: z.string().trim().email("Informe um e-mail válido."),
@@ -18,6 +20,7 @@ export function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [erro, setErro] = useState("");
+  const [ajudaAberta, setAjudaAberta] = useState(false);
   const {
     register,
     handleSubmit,
@@ -28,6 +31,7 @@ export function Login() {
     setErro("");
     try {
       await login(email, senha);
+      // Com senha temporária, a rota privada leva direto para a troca de senha.
       navigate("/");
     } catch (err) {
       setErro(mensagemDeErro(err, "Não foi possível entrar."));
@@ -42,7 +46,7 @@ export function Login() {
             OS
           </span>
           <h1 className="font-display text-2xl font-semibold text-white">Assistência Técnica</h1>
-          <p className="mt-1 text-sm text-slate-400">Entre para gerenciar as ordens de serviço.</p>
+          <p className="mt-1 text-sm text-tinta-400">Entre para gerenciar as ordens de serviço.</p>
         </div>
 
         <form onSubmit={handleSubmit(enviar)} className="card space-y-4 p-6" noValidate>
@@ -51,13 +55,34 @@ export function Login() {
             <input type="email" className="input" autoComplete="email" {...register("email")} />
           </Campo>
           <Campo label="Senha" erro={errors.senha?.message}>
-            <input
-              type="password"
-              className="input"
-              autoComplete="current-password"
-              {...register("senha")}
-            />
+            <CampoSenha className="input" autoComplete="current-password" {...register("senha")} />
           </Campo>
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setAjudaAberta((aberta) => !aberta)}
+              aria-expanded={ajudaAberta}
+              aria-controls="ajuda-senha"
+              className="text-sm font-medium text-marca-600 hover:underline"
+            >
+              Esqueci minha senha
+            </button>
+            {ajudaAberta && (
+              <div
+                id="ajuda-senha"
+                className="mt-2 flex gap-2 rounded-lg bg-slate-100 p-3 text-sm text-slate-600"
+              >
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                <p>
+                  Peça ao administrador da sua loja para redefinir a sua senha. Ele vai gerar uma
+                  senha temporária: entre com ela e crie uma nova. Se você é o administrador, fale
+                  com o suporte do sistema.
+                </p>
+              </div>
+            )}
+          </div>
+
           <Botao
             type="submit"
             className="w-full"

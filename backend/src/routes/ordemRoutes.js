@@ -11,6 +11,7 @@ import {
   comprovante,
   historico,
   resumo,
+  faturamentoMensal,
 } from "../controllers/ordemController.js";
 import {
   authMiddleware,
@@ -29,6 +30,8 @@ router.get("/resumo", resumo);
 router.get("/", requireTenant, listar);
 // Antes de "/:id", senão "lixeira" seria lido como um id.
 router.get("/lixeira", requireTenant, requireAdminLoja, listarLixeira);
+// Faturamento é informação do dono da loja: o técnico não vê.
+router.get("/faturamento-mensal", requireTenant, requireAdminLoja, faturamentoMensal);
 router.get("/:id", requireTenant, buscarPorId);
 router.get("/:id/comprovante", requireTenant, comprovante);
 router.get("/:id/historico", requireTenant, historico);

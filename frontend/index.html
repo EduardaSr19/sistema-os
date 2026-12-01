@@ -10,6 +10,15 @@
       rel="stylesheet"
     />
     <title>OS · Assistência Técnica</title>
+    <!-- Aplica o tema salvo antes do primeiro desenho, para não piscar branco.
+         Mesma regra de src/lib/tema.js (chave "os.tema"). -->
+    <script>
+      try {
+        var tema = localStorage.getItem("os.tema") || "sistema";
+        var escuro = tema === "escuro" || (tema === "sistema" && matchMedia("(prefers-color-scheme: dark)").matches);
+        if (escuro) document.documentElement.classList.add("dark");
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

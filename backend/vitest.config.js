@@ -14,5 +14,8 @@ export default defineConfig({
       CORS_ORIGIN: "http://localhost:5173",
     },
     globalSetup: "test/setup/migrarBancoDeTeste.js",
+    // Os testes de senha fazem vários hashes bcrypt (lentos de propósito, custo 12)
+    // e conversam com o banco: o limite padrão de 5 s fica apertado em máquinas lentas.
+    testTimeout: 20_000,
   },
 });

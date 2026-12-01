@@ -3,6 +3,8 @@ import { ErroApp } from "../lib/erros.js";
 import { cifrar, decifrar } from "../lib/cripto.js";
 import { calcularTotais } from "../lib/totais.js";
 import { respostaPaginada } from "../lib/paginacao.js";
+import { SITUACOES, filtroDaSituacao, mesEmSaoPaulo, ultimosMeses } from "../lib/situacoes.js";
+import * as configuracaoService from "./configuracaoService.js";
 
 const include = {
   cliente: { select: { id: true, nome: true, telefone: true } },
@@ -109,10 +111,12 @@ async function gravarAlteracoes(db, existe, alteracoes, autorId) {
   });
 }
 
-export async function listar(lojaId, { status, busca, paginacao }) {
+export async function listar(lojaId, { status, situacao, busca, paginacao }) {
   const db = prismaDaLoja(lojaId);
   const where = {
     ...(status && { status }),
+    // Dentro de AND para não sobrescrever o `status` acima (os dois podem vir juntos).
+    ...(situacao && { AND: [filtroDaSituacao(situacao)] }),
     ...(busca && { cliente: { nome: { contains: busca, mode: "insensitive" } } }),
   };
 
@@ -139,11 +143,14 @@ export async function buscarPorId(lojaId, id) {
 export async function criar(lojaId, dados, autorId) {
   const db = prismaDaLoja(lojaId);
   await validarVinculos(db, dados);
+  // Campos não enviados recebem os padrões da loja (Configurações).
+  const padroes = await configuracaoService.buscar(lojaId);
 
   const ordem = await db.$transaction(async (tx) => {
     const numero = await proximoNumero(tx, lojaId);
     const criada = await tx.ordemServico.create({
       data: {
+        ...padroes,
         ...dados,
         senhaAparelho: senhaParaGravar(dados.senhaAparelho, dados.status),
         valorTotal: calcularTotais(dados).total,
@@ -277,14 +284,42 @@ export async function dadosDoComprovante(lojaId, id) {
 export async function resumo(lojaId) {
   const db = lojaId ? prismaDaLoja(lojaId) : prismaDeTodasAsLojas;
   const ativos = { deletedAt: null };
-  const [porStatus, total, clientes] = await Promise.all([
+  const agora = new Date();
+  const [porStatus, total, clientes, ...porSituacao] = await Promise.all([
     db.ordemServico.groupBy({ by: ["status"], where: ativos, _count: { _all: true } }),
     db.ordemServico.count({ where: ativos }),
     db.cliente.count({ where: ativos }),
+    ...SITUACOES.map((situacao) =>
+      db.ordemServico.count({ where: { ...ativos, ...filtroDaSituacao(situacao, agora) } }),
+    ),
   ]);
   return {
     total,
     clientes,
     porStatus: Object.fromEntries(porStatus.map((item) => [item.status, item._count._all])),
+    // { em_andamento, atrasadas, paradas }: as mesmas contas do filtro ?situacao= da lista.
+    porSituacao: Object.fromEntries(SITUACOES.map((situacao, i) => [situacao, porSituacao[i]])),
   };
+}
+
+// Soma do total (já com descontos) das OS entregues, mês a mês, pela data de entrega.
+// Devolve todos os meses do período, inclusive os sem entrega (valor 0).
+export async function faturamentoMensal(lojaId, quantidadeDeMeses = 12) {
+  const meses = ultimosMeses(quantidadeDeMeses);
+  // Meia-noite UTC do 1º mês vem antes da meia-noite de São Paulo, então a busca
+  // nunca perde uma entrega do período; o que cair antes dele é descartado abaixo.
+  const entregues = await prismaDaLoja(lojaId).ordemServico.findMany({
+    where: { status: "ENTREGUE", dataEntrega: { gte: new Date(`${meses[0]}-01T00:00:00Z`) } },
+    select: { dataEntrega: true, valorTotal: true },
+  });
+
+  // Soma em centavos (inteiros), sem erro de arredondamento de ponto flutuante.
+  const centavosPorMes = new Map(meses.map((mes) => [mes, 0]));
+  for (const { dataEntrega, valorTotal } of entregues) {
+    const mes = mesEmSaoPaulo(dataEntrega);
+    if (centavosPorMes.has(mes)) {
+      centavosPorMes.set(mes, centavosPorMes.get(mes) + Math.round(Number(valorTotal) * 100));
+    }
+  }
+  return meses.map((mes) => ({ mes, valor: centavosPorMes.get(mes) / 100 }));
 }

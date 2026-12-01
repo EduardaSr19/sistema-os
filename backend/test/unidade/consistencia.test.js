@@ -6,7 +6,14 @@ import { readFileSync } from "node:fs";
 
 import { STATUS_LABEL } from "../../src/lib/status.js";
 import { calcularTotais as totaisBackend } from "../../src/lib/totais.js";
-import { STATUS_CONFIG } from "../../../frontend/src/lib/status.js";
+import {
+  STATUS_CONFIG,
+  STATUS_EM_ANDAMENTO as STATUS_EM_ANDAMENTO_FRONTEND,
+  SITUACAO_CONFIG,
+} from "../../../frontend/src/lib/status.js";
+import { SITUACOES, STATUS_EM_ANDAMENTO } from "../../src/lib/situacoes.js";
+import { aplicarPrazo as prazoBackend } from "../../src/lib/termoGarantia.js";
+import { aplicarPrazo as prazoFrontend } from "../../../frontend/src/lib/termoGarantia.js";
 import { calcularTotais as totaisFrontend } from "../../../frontend/src/lib/totais.js";
 
 // Lê os valores do enum StatusOS direto do schema.prisma (sem depender do Prisma Client).
@@ -41,5 +48,31 @@ describe("totais", () => {
     { valorMercadorias: "", valorServicos: null }, // campos vazios
   ])("frontend e backend calculam o mesmo valor para %j", (caso) => {
     expect(totaisFrontend(caso)).toEqual(totaisBackend(caso));
+  });
+});
+
+describe("situações", () => {
+  test("mesmos status em andamento no backend e no frontend", () => {
+    expect(STATUS_EM_ANDAMENTO_FRONTEND).toEqual(STATUS_EM_ANDAMENTO);
+  });
+
+  test("o frontend tem rótulo para cada situação que a API aceita", () => {
+    expect(Object.keys(SITUACAO_CONFIG)).toEqual(SITUACOES);
+  });
+});
+
+describe("termo de garantia", () => {
+  test.each([
+    ["{garantia} de garantia.", 3],
+    ["{garantia} de garantia.", 1],
+    ["Prazo: {garantia}. Repito: {garantia}.", 6],
+    ["Sem marcador.", 12],
+  ])("frontend e backend montam o mesmo texto para %j com %i meses", (termo, meses) => {
+    expect(prazoFrontend(termo, meses)).toBe(prazoBackend(termo, meses));
+  });
+
+  test("o prazo concorda em número", () => {
+    expect(prazoBackend("{garantia} de garantia", 1)).toBe("1 mês de garantia");
+    expect(prazoBackend("{garantia} de garantia", 6)).toBe("6 meses de garantia");
   });
 });

@@ -3,8 +3,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { ChevronDown, Plus, Store } from "lucide-react";
-import { useBuscarLoja, useCriarUsuario, useLoja, useLojas, useSalvarLoja } from "../api/lojas.js";
+import { useBuscarLoja, useLoja, useLojas, useSalvarLoja } from "../api/lojas.js";
 import { mensagemDeErro } from "../lib/formatos.js";
+import { PERFIL_LABEL } from "../lib/perfis.js";
+import { AcoesDoUsuario, SituacaoDoUsuario } from "../components/usuarios/AcoesDoUsuario.jsx";
+import { BotaoNovoUsuario } from "../components/usuarios/BotaoNovoUsuario.jsx";
 import { Modal } from "../components/Modal.jsx";
 import { Alerta } from "../components/ui/Alerta.jsx";
 import { useAviso } from "../components/ui/Avisos.jsx";
@@ -23,7 +26,6 @@ const COLUNAS = [
 ];
 
 const LOJA_VAZIA = { nome: "", telefone: "", endereco: "", documento: "", responsavel: "", logo: "" };
-const USUARIO_VAZIO = { nome: "", email: "", senha: "", role: "ADMIN_LOJA" };
 
 // Mesmas regras da API, para avisar antes de enviar.
 const lojaSchema = z.object({
@@ -35,12 +37,6 @@ const lojaSchema = z.object({
   logo: z.string(),
 });
 
-const usuarioSchema = z.object({
-  nome: z.string().trim().min(2, "Informe o nome."),
-  email: z.string().trim().email("E-mail inválido."),
-  senha: z.string().min(6, "A senha precisa ter pelo menos 6 caracteres."),
-  role: z.enum(["ADMIN_LOJA", "TECNICO"]),
-});
 
 // Redimensiona a imagem para no máximo 200x200 e converte para base64 (PNG).
 function lerLogoComoBase64(arquivo) {
@@ -73,7 +69,6 @@ export function Lojas() {
   const [expandida, setExpandida] = useState(null);
   // undefined = modal fechado; null = nova loja; objeto = edição.
   const [lojaEmEdicao, setLojaEmEdicao] = useState(undefined);
-  const [lojaDoNovoUsuario, setLojaDoNovoUsuario] = useState(null);
 
   // A lista não traz o logo nem os dados de cadastro: busca a loja completa.
   async function abrirEdicao(id) {
@@ -164,10 +159,7 @@ export function Lojas() {
             {expandida === loja.id && (
               <tr className="bg-slate-50">
                 <Celula colSpan={COLUNAS.length} className="py-4">
-                  <UsuariosDaLoja
-                    lojaId={loja.id}
-                    onAdicionar={() => setLojaDoNovoUsuario(loja.id)}
-                  />
+                  <UsuariosDaLoja lojaId={loja.id} />
                 </Celula>
               </tr>
             )}
@@ -186,22 +178,12 @@ export function Lojas() {
           onConcluir={() => setLojaEmEdicao(undefined)}
         />
       </Modal>
-
-      <Modal
-        aberto={Boolean(lojaDoNovoUsuario)}
-        titulo="Adicionar usuário à loja"
-        onFechar={() => setLojaDoNovoUsuario(null)}
-      >
-        <FormularioUsuario
-          lojaId={lojaDoNovoUsuario}
-          onConcluir={() => setLojaDoNovoUsuario(null)}
-        />
-      </Modal>
     </div>
   );
 }
 
-function UsuariosDaLoja({ lojaId, onAdicionar }) {
+// Mesmas ações da tela Equipe do admin da loja (componentes em components/usuarios).
+function UsuariosDaLoja({ lojaId }) {
   const consulta = useLoja(lojaId);
   const usuarios = consulta.data?.users ?? [];
 
@@ -209,9 +191,7 @@ function UsuariosDaLoja({ lojaId, onAdicionar }) {
     <>
       <div className="mb-3 flex items-center justify-between">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Usuários</p>
-        <Botao variante="secundario" className="px-3 py-1 text-xs" onClick={onAdicionar}>
-          + Adicionar usuário
-        </Botao>
+        <BotaoNovoUsuario lojaId={lojaId} className="px-3 py-1 text-xs" />
       </div>
       <EstadoDaConsulta consulta={consulta} className="py-2" />
       {consulta.isSuccess && usuarios.length === 0 && (
@@ -219,11 +199,18 @@ function UsuariosDaLoja({ lojaId, onAdicionar }) {
       )}
       <div className="flex flex-col gap-1">
         {usuarios.map((usuario) => (
-          <div key={usuario.id} className="flex flex-wrap items-center gap-3 text-sm">
+          <div
+            key={usuario.id}
+            className={`flex flex-wrap items-center gap-3 text-sm ${usuario.ativo ? "" : "opacity-60"}`}
+          >
             <span className="font-medium text-slate-800">{usuario.nome}</span>
             <span className="text-slate-500">{usuario.email}</span>
             <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-600">
-              {usuario.role}
+              {PERFIL_LABEL[usuario.role]}
+            </span>
+            <SituacaoDoUsuario usuario={usuario} />
+            <span className="ml-auto">
+              <AcoesDoUsuario usuario={usuario} />
             </span>
           </div>
         ))}
@@ -325,7 +312,7 @@ function FormularioLoja({ loja, onConcluir }) {
           </div>
         )}
       </Campo>
-      <div className="sticky bottom-0 -mx-6 -mb-5 flex justify-end gap-2 border-t border-slate-200 bg-white px-6 py-3">
+      <div className="sticky bottom-0 -mx-6 -mb-5 flex justify-end gap-2 border-t border-slate-200 bg-superficie px-6 py-3">
         <Botao variante="secundario" onClick={onConcluir}>
           Cancelar
         </Botao>
@@ -337,58 +324,3 @@ function FormularioLoja({ loja, onConcluir }) {
   );
 }
 
-function FormularioUsuario({ lojaId, onConcluir }) {
-  const aviso = useAviso();
-  const criar = useCriarUsuario();
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm({ resolver: zodResolver(usuarioSchema), defaultValues: USUARIO_VAZIO });
-
-  function enviar(dados) {
-    criar.mutate(
-      { lojaId, dados },
-      {
-        onSuccess: () => {
-          aviso.sucesso("Usuário criado.");
-          onConcluir();
-        },
-      }
-    );
-  }
-
-  return (
-    <form onSubmit={handleSubmit(enviar)} className="space-y-4" noValidate>
-      <Alerta>{criar.isError && mensagemDeErro(criar.error, "Erro ao criar usuário.")}</Alerta>
-      <Campo label="Nome *" erro={errors.nome?.message}>
-        <input className="input" {...register("nome")} />
-      </Campo>
-      <Campo label="E-mail *" erro={errors.email?.message}>
-        <input type="email" className="input" autoComplete="off" {...register("email")} />
-      </Campo>
-      <Campo label="Senha *" erro={errors.senha?.message}>
-        <input
-          type="password"
-          className="input"
-          autoComplete="new-password"
-          {...register("senha")}
-        />
-      </Campo>
-      <Campo label="Perfil">
-        <select className="input" {...register("role")}>
-          <option value="ADMIN_LOJA">Admin da loja</option>
-          <option value="TECNICO">Técnico</option>
-        </select>
-      </Campo>
-      <div className="sticky bottom-0 -mx-6 -mb-5 flex justify-end gap-2 border-t border-slate-200 bg-white px-6 py-3">
-        <Botao variante="secundario" onClick={onConcluir}>
-          Cancelar
-        </Botao>
-        <Botao type="submit" carregando={criar.isPending}>
-          Criar usuário
-        </Botao>
-      </div>
-    </form>
-  );
-}

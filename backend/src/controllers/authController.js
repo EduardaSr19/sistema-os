@@ -1,10 +1,16 @@
 import { z } from "zod";
 import { capturarErros } from "../lib/capturarErros.js";
+import { senhaSchema } from "../lib/senha.js";
 import * as authService from "../services/authService.js";
 
 const loginSchema = z.object({
   email: z.string().email(),
   senha: z.string().min(1),
+});
+
+const trocaDeSenhaSchema = z.object({
+  senhaAtual: z.string().min(1),
+  novaSenha: senhaSchema,
 });
 
 export const login = capturarErros(async (req, res) => {
@@ -14,4 +20,9 @@ export const login = capturarErros(async (req, res) => {
 
 export const me = capturarErros(async (req, res) => {
   res.json(await authService.buscarUsuario(req.user.id));
+});
+
+export const trocarSenha = capturarErros(async (req, res) => {
+  const dados = trocaDeSenhaSchema.parse(req.body);
+  res.json(await authService.trocarSenha(req.user.id, dados));
 });

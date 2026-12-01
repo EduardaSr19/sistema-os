@@ -1,6 +1,8 @@
 import PDFDocument from "pdfkit";
 import { STATUS_LABEL } from "./status.js";
 import { env } from "./env.js";
+import { padroesDaLoja } from "./padroesDaLoja.js";
+import { aplicarPrazo } from "./termoGarantia.js";
 
 // Paleta alinhada à identidade do app (slate + âmbar).
 const TINTA = "#0f172a";
@@ -173,18 +175,19 @@ export function buildComprovante(ordem) {
   regua(doc);
 
   // ---------- Garantia ----------
-  const meses = ordem.garantiaMeses ?? 3;
+  // OS sem termo próprio usa o termo configurado na loja. O marcador {garantia}
+  // vira o prazo desta OS, então o texto nunca contradiz o campo "Garantia (meses)".
+  const meses = ordem.garantiaMeses;
   const baseGarantia = ordem.dataEntrega || ordem.dataEntrada;
-  const termo =
-    ordem.termoGarantia ||
-    `${meses} meses de garantia contra defeito de fábrica na peça ou serviço realizado. ` +
-      `A garantia não cobre aparelhos molhados ou danificados após o serviço.`;
+  const termo = aplicarPrazo(ordem.termoGarantia || padroesDaLoja(ordem.loja).termoGarantia, meses);
   secao(doc, "Termo de garantia");
-  doc
-    .font("Helvetica")
-    .fontSize(8.5)
-    .fillColor(TINTA)
-    .text(termo, left, doc.y, { width: larguraUtil, align: "justify", lineGap: 1 });
+  if (termo) {
+    doc
+      .font("Helvetica")
+      .fontSize(8.5)
+      .fillColor(TINTA)
+      .text(termo, left, doc.y, { width: larguraUtil, align: "justify", lineGap: 1 });
+  }
   doc
     .fillColor(CINZA)
     .fontSize(8)

@@ -1,7 +1,9 @@
 import { Link } from "react-router-dom";
-import { Wrench } from "lucide-react";
-import { useOrdens, useResumoOrdens } from "../api/ordens.js";
-import { STATUS_CONFIG, STATUS_EM_ANDAMENTO, STATUS_LIST } from "../lib/status.js";
+import { CalendarX, ClipboardList, Hourglass, Users, Wrench } from "lucide-react";
+import { useFaturamentoMensal, useOrdens, useResumoOrdens } from "../api/ordens.js";
+import { useAuth } from "../context/AuthContext.jsx";
+import { SITUACAO_CONFIG, STATUS_CONFIG, STATUS_LIST } from "../lib/status.js";
+import { GraficoFaturamento } from "../components/GraficoFaturamento.jsx";
 import { LinkNovaOrdem } from "../components/LinkNovaOrdem.jsx";
 import { StatusBadge } from "../components/StatusBadge.jsx";
 import { DataRelativa } from "../components/ui/DataRelativa.jsx";
@@ -10,15 +12,28 @@ import { EstadoVazio } from "../components/ui/EstadoVazio.jsx";
 
 const QTD_RECENTES = 5;
 
+// Aparência do card. "alerta" e "atencao" só se acendem quando há o que resolver.
+const TONS = {
+  destaque: "ring-2 ring-marca-500",
+  alerta: "ring-2 ring-rose-300 bg-rose-50",
+  atencao: "ring-2 ring-amber-300 bg-amber-50",
+  neutro: "",
+};
+
 export function Dashboard() {
+  const { isAdminLoja } = useAuth();
   const resumo = useResumoOrdens();
   const recentes = useOrdens({ porPagina: QTD_RECENTES });
-  const porStatus = resumo.data?.porStatus ?? {};
-  const ordensRecentes = recentes.data?.itens ?? [];
+  // Faturamento é só do admin: para o técnico a consulta nem é feita.
+  const faturamento = useFaturamentoMensal({ habilitado: isAdminLoja });
 
-  const emAndamento = resumo.data
-    ? STATUS_EM_ANDAMENTO.reduce((soma, status) => soma + (porStatus[status] || 0), 0)
-    : "—";
+  const dados = resumo.data;
+  const porStatus = dados?.porStatus ?? {};
+  const porSituacao = dados?.porSituacao ?? {};
+  const ordensRecentes = recentes.data?.itens ?? [];
+  // "—" enquanto carrega, para não mostrar um 0 que ainda não é verdade.
+  const numero = (valor) => (dados ? (valor ?? 0) : "—");
+  const tomSeHouver = (valor, tom) => (valor > 0 ? tom : "neutro");
 
   return (
     <div className="space-y-6">
@@ -33,26 +48,68 @@ export function Dashboard() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card titulo="Em andamento" valor={emAndamento} destaque />
-        <Card titulo="Total de ordens" valor={resumo.data?.total ?? "—"} />
-        <Card titulo="Clientes" valor={resumo.data?.clientes ?? "—"} />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <CardIndicador
+          titulo={SITUACAO_CONFIG.em_andamento.label}
+          valor={numero(porSituacao.em_andamento)}
+          icone={Wrench}
+          para="/ordens?situacao=em_andamento"
+          tom="destaque"
+        />
+        <CardIndicador
+          titulo={SITUACAO_CONFIG.atrasadas.label}
+          descricao={SITUACAO_CONFIG.atrasadas.descricao}
+          valor={numero(porSituacao.atrasadas)}
+          icone={CalendarX}
+          para="/ordens?situacao=atrasadas"
+          tom={tomSeHouver(porSituacao.atrasadas, "alerta")}
+        />
+        <CardIndicador
+          titulo={SITUACAO_CONFIG.paradas.label}
+          descricao={SITUACAO_CONFIG.paradas.descricao}
+          valor={numero(porSituacao.paradas)}
+          icone={Hourglass}
+          para="/ordens?situacao=paradas"
+          tom={tomSeHouver(porSituacao.paradas, "atencao")}
+        />
+        <CardIndicador
+          titulo="Total de ordens"
+          valor={numero(dados?.total)}
+          icone={ClipboardList}
+          para="/ordens"
+        />
+        <CardIndicador
+          titulo="Clientes"
+          valor={numero(dados?.clientes)}
+          icone={Users}
+          para="/clientes"
+        />
       </div>
 
       <div className="card p-5">
         <h2 className="mb-4 font-display text-lg font-semibold text-slate-900">Por status</h2>
         <div className="flex flex-wrap gap-2">
           {STATUS_LIST.map((status) => (
-            <div
+            <Link
               key={status}
-              className={`rounded-lg px-3 py-2 text-sm ring-1 ${STATUS_CONFIG[status].classe}`}
+              to={`/ordens?status=${status}`}
+              className={`rounded-lg px-3 py-2 text-sm ring-1 transition hover:shadow-sm hover:brightness-95 ${STATUS_CONFIG[status].classe}`}
             >
               <span className="font-semibold">{porStatus[status] || 0}</span>{" "}
               {STATUS_CONFIG[status].label}
-            </div>
+            </Link>
           ))}
         </div>
       </div>
+
+      {isAdminLoja &&
+        (faturamento.data ? (
+          <GraficoFaturamento meses={faturamento.data} />
+        ) : (
+          <div className="card">
+            <EstadoDaConsulta consulta={faturamento} />
+          </div>
+        ))}
 
       <div className="card overflow-hidden">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
@@ -95,11 +152,19 @@ export function Dashboard() {
   );
 }
 
-function Card({ titulo, valor, destaque }) {
+// Card do painel que leva para a lista já filtrada.
+function CardIndicador({ titulo, descricao, valor, icone: Icone, para, tom = "neutro" }) {
   return (
-    <div className={`card p-5 ${destaque ? "ring-2 ring-marca-500" : ""}`}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{titulo}</p>
+    <Link
+      to={para}
+      className={`card block p-5 transition hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${TONS[tom]}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{titulo}</p>
+        <Icone className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+      </div>
       <p className="mt-2 font-display text-3xl font-bold text-slate-900">{valor}</p>
-    </div>
+      {descricao && <p className="mt-1 text-xs text-slate-500">{descricao}</p>}
+    </Link>
   );
 }

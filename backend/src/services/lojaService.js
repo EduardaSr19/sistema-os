@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 import { prismaDeTodasAsLojas as prisma } from "../lib/prismaLoja.js";
 import { ErroApp } from "../lib/erros.js";
 
@@ -25,7 +24,10 @@ export async function buscarPorId(id) {
   const loja = await prisma.loja.findUnique({
     where: { id },
     include: {
-      users: { select: { id: true, nome: true, email: true, role: true } },
+      users: {
+        select: { id: true, nome: true, email: true, role: true, ativo: true, trocarSenha: true },
+        orderBy: [{ ativo: "desc" }, { nome: "asc" }],
+      },
       _count: { select: CONTAGEM_DE_ATIVOS },
     },
   });
@@ -39,15 +41,6 @@ export async function criar(dados) {
 
 export async function atualizar(id, dados) {
   return prisma.loja.update({ where: { id }, data: dados });
-}
-
-// Adiciona um usuário (ADMIN_LOJA ou TECNICO) a uma loja.
-export async function criarUsuario(lojaId, { nome, email, senha, role }) {
-  const hash = await bcrypt.hash(senha, 12);
-  const { senha: _, ...usuario } = await prisma.user.create({
-    data: { nome, email, senha: hash, role, lojaId },
-  });
-  return usuario;
 }
 
 // Painel consolidado: números de cada loja ativa e o total geral.

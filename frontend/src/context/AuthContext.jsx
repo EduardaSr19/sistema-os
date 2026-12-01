@@ -38,12 +38,15 @@ export function AuthProvider({ children }) {
     setUser(null);
   }
 
+  // Após trocar a senha, a API devolve o usuário atualizado (ex.: trocarSenha: false).
+  const atualizarUsuario = setUser;
+
   const isSuperAdmin = user?.role === "SUPERADMIN";
   const isAdminLoja  = user?.role === "ADMIN_LOJA";
   const isTecnico    = user?.role === "TECNICO";
 
   return (
-    <AuthContext.Provider value={{ user, carregando, login, logout, isSuperAdmin, isAdminLoja, isTecnico }}>
+    <AuthContext.Provider value={{ user, carregando, login, logout, atualizarUsuario, isSuperAdmin, isAdminLoja, isTecnico }}>
       {children}
     </AuthContext.Provider>
   );

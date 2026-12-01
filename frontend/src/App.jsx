@@ -1,9 +1,10 @@
 import { Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
-import { PrivateRoute } from "./routes/PrivateRoute.jsx";
+import { PrivateRoute, ROTA_TROCAR_SENHA } from "./routes/PrivateRoute.jsx";
 import { Layout } from "./components/Layout.jsx";
 import { LimiteDeErro } from "./components/LimiteDeErro.jsx";
+import { TituloDaAba } from "./components/TituloDaAba.jsx";
 import { Carregando } from "./components/ui/Carregando.jsx";
 import { carregarPagina } from "./lib/carregarPagina.js";
 
@@ -20,6 +21,9 @@ const Clientes = carregarPagina(() => import("./pages/Clientes.jsx"), "Clientes"
 const OrdensServico = carregarPagina(() => import("./pages/OrdensServico.jsx"), "OrdensServico");
 const DetalheOrdem = carregarPagina(() => import("./pages/DetalheOrdem.jsx"), "DetalheOrdem");
 const Lixeira = carregarPagina(() => import("./pages/Lixeira.jsx"), "Lixeira");
+const Equipe = carregarPagina(() => import("./pages/Equipe.jsx"), "Equipe");
+const Configuracoes = carregarPagina(() => import("./pages/Configuracoes.jsx"), "Configuracoes");
+const TrocarSenha = carregarPagina(() => import("./pages/TrocarSenha.jsx"), "TrocarSenha");
 
 const PERFIS_LOJA = ["ADMIN_LOJA", "TECNICO"];
 const PERFIS_ADMIN_LOJA = ["ADMIN_LOJA"];
@@ -48,6 +52,7 @@ function HomeRedirect() {
 export default function App() {
   return (
     <AuthProvider>
+      <TituloDaAba />
       <BrowserRouter>
         <LimiteDeErro>
           {/* Fallback das páginas fora do Layout (ex.: login) */}
@@ -68,6 +73,11 @@ export default function App() {
               <Route path="/ordens/:id" element={<Privada roles={PERFIS_LOJA}><DetalheOrdem /></Privada>} />
               <Route path="/clientes" element={<Privada roles={PERFIS_LOJA}><Clientes /></Privada>} />
               <Route path="/lixeira" element={<Privada roles={PERFIS_ADMIN_LOJA}><Lixeira /></Privada>} />
+              <Route path="/equipe" element={<Privada roles={PERFIS_ADMIN_LOJA}><Equipe /></Privada>} />
+              <Route path="/configuracoes" element={<Privada roles={PERFIS_ADMIN_LOJA}><Configuracoes /></Privada>} />
+
+              {/* Todos os perfis */}
+              <Route path={ROTA_TROCAR_SENHA} element={<Privada><TrocarSenha /></Privada>} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

@@ -56,11 +56,3 @@ export function useSalvarLoja() {
   });
 }
 
-export function useCriarUsuario() {
-  const invalidar = useInvalidarLojas();
-  return useMutation({
-    mutationFn: ({ lojaId, dados }) =>
-      api.post(`/lojas/${lojaId}/usuarios`, dados).then((r) => r.data),
-    onSuccess: invalidar,
-  });
-}

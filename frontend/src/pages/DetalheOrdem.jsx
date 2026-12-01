@@ -6,8 +6,10 @@ import {
   useOrdem,
   useSalvarOrdem,
 } from "../api/ordens.js";
+import { useConfiguracoes } from "../api/configuracoes.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import { mensagemDeErro } from "../lib/formatos.js";
+import { BotaoWhatsApp } from "../components/BotaoWhatsApp.jsx";
 import { FormularioOrdem } from "../components/FormularioOrdem.jsx";
 import { HistoricoStatus } from "../components/HistoricoStatus.jsx";
 import { SeletorStatus } from "../components/SeletorStatus.jsx";
@@ -24,9 +26,13 @@ export function DetalheOrdem() {
   // Mover para a lixeira é restrito ao admin da loja (a API também bloqueia o técnico).
   const { isAdminLoja } = useAuth();
   const consulta = useOrdem(id);
+  // OS nova começa com os padrões da loja (termo, observações, garantia).
+  const padroes = useConfiguracoes({ habilitado: !id });
   const salvar = useSalvarOrdem();
   const moverParaLixeira = useMoverOrdemParaLixeira();
   const ordem = consulta.data;
+  // O formulário só monta com os dados prontos: os valores iniciais são lidos uma vez.
+  const consultaDoFormulario = id ? consulta : padroes;
 
   function onSalvar(dados) {
     salvar.mutate(
@@ -76,6 +82,7 @@ export function DetalheOrdem() {
           {ordem && (
             <div className="flex items-center gap-3">
               <SeletorStatus ordem={ordem} className="py-2 text-sm" />
+              <BotaoWhatsApp ordem={ordem} />
               <Botao variante="secundario" onClick={imprimir}>
                 Comprovante
               </Botao>
@@ -94,9 +101,9 @@ export function DetalheOrdem() {
         </div>
       </div>
 
-      {id && !ordem ? (
+      {!consultaDoFormulario.data ? (
         <div className="card">
-          <EstadoDaConsulta consulta={consulta} />
+          <EstadoDaConsulta consulta={consultaDoFormulario} />
         </div>
       ) : (
         // A chave é o id: trocar o status no topo atualiza a OS, mas não apaga
@@ -104,6 +111,7 @@ export function DetalheOrdem() {
         <FormularioOrdem
           key={id ?? "nova"}
           ordem={ordem}
+          padroes={padroes.data}
           onSalvar={onSalvar}
           salvando={salvar.isPending}
           erroAoSalvar={salvar.isError && mensagemDeErro(salvar.error, "Erro ao salvar a ordem.")}
