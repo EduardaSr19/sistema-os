@@ -1,8 +1,12 @@
-import jwt from "jsonwebtoken";
 import { prismaDeTodasAsLojas as prisma } from "../lib/prismaLoja.js";
 import { ErroApp } from "../lib/erros.js";
-import { env } from "../lib/env.js";
 import { conferirSenha, criptografarSenha } from "../lib/senha.js";
+import {
+  abrirSessao,
+  encerrarSessao,
+  encerrarSessoesDoUsuario,
+  infoDaSessao,
+} from "../lib/sessao.js";
 
 // Hash usado quando o e-mail não existe: o bcrypt roda do mesmo jeito,
 // então o tempo de resposta não revela quais e-mails estão cadastrados.
@@ -13,13 +17,6 @@ const LOJA_DA_SESSAO = { select: { id: true, nome: true, ativa: true } };
 
 function semSenha({ senha: _senha, ...usuario }) {
   return usuario;
-}
-
-export function gerarToken(usuario) {
-  return jwt.sign({ role: usuario.role, lojaId: usuario.lojaId ?? null }, env.JWT_SECRET, {
-    subject: usuario.id,
-    expiresIn: env.JWT_EXPIRES_IN,
-  });
 }
 
 // O login não depende de loja: é o próprio usuário que define a loja da sessão.
@@ -43,21 +40,28 @@ export async function autenticar(email, senha) {
     throw new ErroApp(403, "Esta loja está desativada.");
   }
 
-  return { user: semSenha(usuario), token: gerarToken(usuario) };
+  const { token, sessao } = await abrirSessao(usuario.id);
+  return { user: semSenha(usuario), token, sessao };
 }
 
-export async function buscarUsuario(id) {
+// Usuário logado e os prazos da sessão atual (req.sessao, do authMiddleware).
+export async function sessaoAtual(usuarioId, sessao) {
   const usuario = await prisma.user.findUnique({
-    where: { id },
+    where: { id: usuarioId },
     include: { loja: LOJA_DA_SESSAO },
   });
   if (!usuario) throw new ErroApp(404, "Usuário não encontrado.");
-  return semSenha(usuario);
+  return { user: semSenha(usuario), sessao: infoDaSessao(sessao) };
+}
+
+export function sair(sessaoId) {
+  return encerrarSessao(sessaoId);
 }
 
 // O próprio usuário troca a senha. Pede a atual para que uma sessão esquecida
 // aberta não baste para tomar a conta. Também encerra a senha temporária.
-export async function trocarSenha(id, { senhaAtual, novaSenha }) {
+// As outras sessões dele (outros aparelhos) são encerradas; a atual continua.
+export async function trocarSenha(id, { senhaAtual, novaSenha }, sessaoAtualId) {
   const usuario = await prisma.user.findUnique({ where: { id } });
   if (!usuario || !(await conferirSenha(senhaAtual, usuario.senha))) {
     throw new ErroApp(400, "A senha atual está incorreta.");
@@ -66,10 +70,14 @@ export async function trocarSenha(id, { senhaAtual, novaSenha }) {
     throw new ErroApp(400, "A nova senha precisa ser diferente da atual.");
   }
 
-  const atualizado = await prisma.user.update({
-    where: { id },
-    data: { senha: await criptografarSenha(novaSenha), trocarSenha: false },
-    include: { loja: LOJA_DA_SESSAO },
+  const hash = await criptografarSenha(novaSenha);
+  const atualizado = await prisma.$transaction(async (tx) => {
+    await encerrarSessoesDoUsuario(id, { exceto: sessaoAtualId, db: tx });
+    return tx.user.update({
+      where: { id },
+      data: { senha: hash, trocarSenha: false },
+      include: { loja: LOJA_DA_SESSAO },
+    });
   });
   return semSenha(atualizado);
 }

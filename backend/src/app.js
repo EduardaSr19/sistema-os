@@ -45,13 +45,12 @@ app.use(
     credentials: true,
   }),
 );
+// Limite geral por endereço; o login tem um limite próprio (routes/authRoutes.js).
 app.use(rateLimit({ windowMs: 60_000, max: 300, standardHeaders: true, legacyHeaders: false }));
-
-const loginLimiter = rateLimit({ windowMs: 60_000, max: 10 });
 
 app.use(express.json({ limit: "2mb" }));
 app.get("/", (_req, res) => res.json({ status: "ok" }));
-app.use("/api/auth", loginLimiter, authRoutes);
+app.use("/api/auth", authRoutes);
 app.use("/api/lojas", lojaRoutes);
 app.use("/api/clientes", clienteRoutes);
 app.use("/api/ordens", ordemRoutes);

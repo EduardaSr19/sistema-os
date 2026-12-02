@@ -18,7 +18,7 @@ describe("API sem banco", () => {
   test("token inválido devolve 401", async () => {
     const res = await request(app).get("/api/ordens").set("Authorization", "Bearer token-falso");
     expect(res.status).toBe(401);
-    expect(res.body.error).toBe("Token inválido ou expirado.");
+    expect(res.body.error).toBe("Sua sessão foi encerrada. Entre novamente.");
   });
 
   test("login com dados inválidos devolve 400 com os campos", async () => {

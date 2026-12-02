@@ -1,8 +1,10 @@
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
+import { MENSAGENS_DE_FIM, motivoDoFim, registrarUso } from "../lib/sessao.js";
 
-// Verifica o JWT e confirma no banco que o usuário ainda existe e que a loja dele está ativa.
+// Verifica o JWT e confirma no banco que a sessão ainda vale (lib/sessao.js),
+// que o usuário está ativo e que a loja dele está ativa.
 // Assim, desativar uma loja ou mudar o perfil de alguém vale na hora, sem esperar o token expirar.
 // Popula req.user com { id, role, lojaId } lidos do banco (não do token).
 //
@@ -24,23 +26,38 @@ async function autenticarRequisicao(req, res, next, aceitaSenhaTemporaria) {
   let payload;
   try {
     payload = jwt.verify(token, env.JWT_SECRET);
-  } catch {
-    return res.status(401).json({ error: "Token inválido ou expirado." });
+  } catch (erro) {
+    const vencido = erro.name === "TokenExpiredError";
+    return res
+      .status(401)
+      .json({ error: vencido ? MENSAGENS_DE_FIM.expirada : MENSAGENS_DE_FIM.encerrada });
   }
 
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: {
-        id: true,
-        role: true,
-        lojaId: true,
-        trocarSenha: true,
-        ativo: true,
-        loja: { select: { ativa: true } },
-      },
-    });
-    if (!user) return res.status(401).json({ error: "Usuário não encontrado." });
+    // Tokens anteriores às sessões não têm jti: valem como sessão encerrada.
+    const sessao = payload.jti
+      ? await prisma.sessao.findUnique({
+          where: { id: payload.jti },
+          include: {
+            usuario: {
+              select: {
+                id: true,
+                role: true,
+                lojaId: true,
+                trocarSenha: true,
+                ativo: true,
+                loja: { select: { ativa: true } },
+              },
+            },
+          },
+        })
+      : null;
+    const agora = new Date();
+    const motivo =
+      sessao?.usuarioId === payload.sub ? motivoDoFim(sessao, agora) : MENSAGENS_DE_FIM.encerrada;
+    if (motivo) return res.status(401).json({ error: motivo });
+
+    const user = sessao.usuario;
 
     // Desativar alguém encerra também as sessões que já estavam abertas.
     if (!user.ativo) return res.status(401).json({ error: "Este usuário está desativado." });
@@ -56,7 +73,9 @@ async function autenticarRequisicao(req, res, next, aceitaSenhaTemporaria) {
       });
     }
 
+    await registrarUso(sessao, agora);
     req.user = { id: user.id, role: user.role, lojaId: user.lojaId };
+    req.sessao = { id: sessao.id, criadaEm: sessao.criadaEm };
     return next();
   } catch (err) {
     return next(err);
@@ -64,8 +83,8 @@ async function autenticarRequisicao(req, res, next, aceitaSenhaTemporaria) {
 }
 
 export const authMiddleware = criarAuthMiddleware({ aceitaSenhaTemporaria: false });
-// Só para /auth/me e /auth/senha: com senha temporária, o usuário precisa
-// conseguir carregar a sessão e criar a senha nova.
+// Só para /auth/me, /auth/sair e /auth/senha: com senha temporária, o usuário precisa
+// conseguir carregar a sessão, sair e criar a senha nova.
 export const authMiddlewareComSenhaTemporaria = criarAuthMiddleware({
   aceitaSenhaTemporaria: true,
 });

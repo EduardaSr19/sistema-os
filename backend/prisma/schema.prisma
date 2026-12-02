@@ -65,6 +65,7 @@ model User {
   lojaId    String?
   ordens    OrdemServico[] @relation("TecnicoResponsavel")
   alteracoesDeStatus HistoricoOS[]
+  sessoes            Sessao[]
   ordensExcluidas    OrdemServico[] @relation("OrdensExcluidas")
   clientesExcluidos  Cliente[]      @relation("ClientesExcluidos")
   createdAt DateTime @default(now())
@@ -165,4 +166,20 @@ model HistoricoOS {
 
   @@index([ordemId, createdAt])
   @@index([lojaId])
+}
+
+// Sessão de login. O token guarda só o id dela: encerrar a sessão aqui invalida
+// o token na hora, mesmo que alguém tenha guardado uma cópia.
+// Regras de duração e de inatividade em src/lib/sessao.js.
+model Sessao {
+  id          String    @id @default(uuid())
+  usuario     User      @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  usuarioId   String
+  criadaEm    DateTime  @default(now())
+  // Atualizado no máximo uma vez por minuto, não a cada requisição.
+  ultimoUsoEm DateTime  @default(now())
+  // Preenchido ao sair, ao trocar ou redefinir a senha e ao desativar o usuário ou a loja.
+  encerradaEm DateTime?
+
+  @@index([usuarioId])
 }

@@ -4,19 +4,22 @@
 // Cada execução cria as próprias lojas e, no fim, apaga só o que criou.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { randomUUID } from "node:crypto";
+import jwt from "jsonwebtoken";
 import request from "supertest";
 import app from "../../src/app.js";
 import { prisma } from "../../src/lib/prisma.js";
-import { gerarToken } from "../../src/services/authService.js";
+import { env } from "../../src/lib/env.js";
+import { criptografarSenha } from "../../src/lib/senha.js";
+import { abrirSessao } from "../../src/lib/sessao.js";
 
 const temBanco = Boolean(process.env.DATABASE_URL_TESTE);
 
 describe.skipIf(!temBanco)("API com banco", () => {
   const lojas = {};
 
-  // Cliente HTTP já autenticado como o usuário informado.
-  function agente(usuario) {
-    const autenticar = (req) => req.set("Authorization", `Bearer ${gerarToken(usuario)}`);
+  // Cliente HTTP autenticado com o token informado.
+  function agente(token) {
+    const autenticar = (req) => req.set("Authorization", `Bearer ${token}`);
     return {
       get: (url) => autenticar(request(app).get(url)),
       post: (url, body) => autenticar(request(app).post(url)).send(body),
@@ -24,6 +27,12 @@ describe.skipIf(!temBanco)("API com banco", () => {
       patch: (url, body) => autenticar(request(app).patch(url)).send(body),
       delete: (url) => autenticar(request(app).delete(url)),
     };
+  }
+
+  // Abre uma sessão para o usuário (como o login faz, sem precisar da senha).
+  async function agenteDe(usuario) {
+    const { token } = await abrirSessao(usuario.id);
+    return agente(token);
   }
 
   // Cria uma loja com um admin, um técnico e um cliente.
@@ -46,7 +55,14 @@ describe.skipIf(!temBanco)("API com banco", () => {
     const cliente = await prisma.cliente.create({
       data: { nome: "Cliente", telefone: "11999990000", lojaId: loja.id },
     });
-    return { loja, cliente, admin, tecnico, api: agente(admin), apiTecnico: agente(tecnico) };
+    return {
+      loja,
+      cliente,
+      admin,
+      tecnico,
+      api: await agenteDe(admin),
+      apiTecnico: await agenteDe(tecnico),
+    };
   }
 
   function novaOrdem(clienteId, extra = {}) {
@@ -374,15 +390,19 @@ describe.skipIf(!temBanco)("API com banco", () => {
     const entrar = (email, senha) => request(app).post("/api/auth/login").send({ email, senha });
 
     test("senha temporária só libera a troca; depois da troca, tudo volta ao normal", async () => {
-      const { tecnico, api, apiTecnico } = lojas.a;
+      const { tecnico, api } = lojas.a;
       const { status, body } = await api.post(`/api/usuarios/${tecnico.id}/redefinir-senha`);
       expect(status).toBe(200);
       expect(body.senhaTemporaria).toMatch(/^[a-zA-Z2-9]{10}$/);
+      // Redefinir desconecta quem estava usando a conta.
+      expect((await lojas.a.apiTecnico.get("/api/auth/me")).status).toBe(401);
 
       const login = await entrar(tecnico.email, body.senhaTemporaria);
       expect(login.status).toBe(200);
       expect(login.body.user).toMatchObject({ trocarSenha: true });
       expect(login.body.user.senha).toBeUndefined();
+      const apiTecnico = agente(login.body.token);
+      lojas.a.apiTecnico = apiTecnico; // os próximos testes usam a sessão nova
 
       // Enquanto não troca, o resto da API fica fechado.
       const bloqueado = await apiTecnico.get("/api/ordens");
@@ -490,7 +510,7 @@ describe.skipIf(!temBanco)("API com banco", () => {
         where: { id: body.usuario.id },
         data: { trocarSenha: false },
       });
-      const apiDavi = agente(davi);
+      const apiDavi = await agenteDe(davi);
       expect((await apiDavi.get("/api/ordens")).status).toBe(200);
 
       const desativado = await api.put(`/api/usuarios/${davi.id}`, { ativo: false });
@@ -505,8 +525,11 @@ describe.skipIf(!temBanco)("API com banco", () => {
         role: "ADMIN_LOJA",
         nome: "Davi S.",
       });
-      expect((await apiDavi.get("/api/ordens")).status).toBe(200);
-      expect((await apiDavi.get("/api/usuarios")).status).toBe(200); // virou admin
+      // A sessão encerrada não volta: é preciso entrar de novo.
+      expect((await apiDavi.get("/api/ordens")).status).toBe(401);
+      const apiDaviDeNovo = await agenteDe(davi);
+      expect((await apiDaviDeNovo.get("/api/ordens")).status).toBe(200);
+      expect((await apiDaviDeNovo.get("/api/usuarios")).status).toBe(200); // virou admin
     });
 
     test("ninguém muda o próprio perfil nem se desativa; outra loja não é alcançada", async () => {
@@ -527,7 +550,7 @@ describe.skipIf(!temBanco)("API com banco", () => {
         data: { nome: "Super", email: emailNovo(), senha: "-", role: "SUPERADMIN" },
       });
       try {
-        const apiSuper = agente(superadmin);
+        const apiSuper = await agenteDe(superadmin);
         const criado = await apiSuper.post(`/api/usuarios?lojaId=${lojas.b.loja.id}`, {
           nome: "Elisa",
           email: emailNovo(),
@@ -545,6 +568,152 @@ describe.skipIf(!temBanco)("API com banco", () => {
         expect(
           (await apiSuper.post("/api/usuarios", { nome: "Y", email: emailNovo() })).status,
         ).toBe(400);
+      } finally {
+        await prisma.user.delete({ where: { id: superadmin.id } });
+      }
+    });
+  });
+
+  describe("sessão de login", () => {
+    const SENHA = "senha-de-teste-1";
+    const entrar = (email) => request(app).post("/api/auth/login").send({ email, senha: SENHA });
+    const horasAtras = (horas) => new Date(Date.now() - horas * 60 * 60 * 1000);
+
+    // Usuário próprio destes testes, para não derrubar as sessões usadas nos outros.
+    async function novoUsuario() {
+      return prisma.user.create({
+        data: {
+          nome: "Usuário da sessão",
+          email: `sessao-${randomUUID()}@teste.local`,
+          senha: await criptografarSenha(SENHA),
+          role: "TECNICO",
+          lojaId: lojas.a.loja.id,
+        },
+      });
+    }
+
+    async function entrarComo(usuario) {
+      const { body } = await entrar(usuario.email);
+      return { ...body, api: agente(body.token) };
+    }
+
+    test("o login e o /me informam quando a sessão termina", async () => {
+      const usuario = await novoUsuario();
+      const { sessao, api } = await entrarComo(usuario);
+      const DOZE_HORAS = 12 * 60 * 60;
+      expect(sessao.segundosParaExpirar).toBeGreaterThan(DOZE_HORAS - 60);
+      expect(sessao.segundosParaExpirar).toBeLessThanOrEqual(DOZE_HORAS);
+      expect(sessao.inatividadeMinutos).toBe(120);
+
+      const me = await api.get("/api/auth/me");
+      expect(me.body.user.id).toBe(usuario.id);
+      expect(me.body.user.senha).toBeUndefined();
+      expect(me.body.sessao.inatividadeMinutos).toBe(120);
+      expect(me.body.sessao.segundosParaExpirar).toBeLessThanOrEqual(sessao.segundosParaExpirar);
+    });
+
+    test("sair encerra só a sessão deste aparelho", async () => {
+      const usuario = await novoUsuario();
+      const computador = await entrarComo(usuario);
+      const celular = await entrarComo(usuario);
+
+      expect((await computador.api.post("/api/auth/sair")).status).toBe(204);
+      const depois = await computador.api.get("/api/auth/me");
+      expect(depois.status).toBe(401);
+      expect(depois.body.error).toMatch(/encerrada/);
+      expect((await celular.api.get("/api/auth/me")).status).toBe(200);
+    });
+
+    test("trocar a senha desconecta os outros aparelhos e mantém o atual", async () => {
+      const usuario = await novoUsuario();
+      const computador = await entrarComo(usuario);
+      const celular = await entrarComo(usuario);
+
+      const troca = await computador.api.put("/api/auth/senha", {
+        senhaAtual: SENHA,
+        novaSenha: "senha-nova-2",
+      });
+      expect(troca.status).toBe(200);
+      expect((await computador.api.get("/api/auth/me")).status).toBe(200);
+      expect((await celular.api.get("/api/auth/me")).status).toBe(401);
+    });
+
+    test("a sessão cai depois de 2 h parada ou 12 h depois do login", async () => {
+      const usuario = await novoUsuario();
+      const parada = await entrarComo(usuario);
+      const antiga = await entrarComo(usuario);
+      const [sessaoParada, sessaoAntiga] = await prisma.sessao.findMany({
+        where: { usuarioId: usuario.id },
+        orderBy: { criadaEm: "asc" },
+      });
+      await prisma.sessao.update({
+        where: { id: sessaoParada.id },
+        data: { ultimoUsoEm: horasAtras(2.1) },
+      });
+      await prisma.sessao.update({
+        where: { id: sessaoAntiga.id },
+        data: { criadaEm: horasAtras(12.1) },
+      });
+
+      const inativa = await parada.api.get("/api/auth/me");
+      expect(inativa.status).toBe(401);
+      expect(inativa.body.error).toMatch(/inatividade/);
+      const vencida = await antiga.api.get("/api/auth/me");
+      expect(vencida.status).toBe(401);
+      expect(vencida.body.error).toMatch(/expirou/);
+
+      // Um novo login apaga as sessões que não valem mais.
+      await entrarComo(usuario);
+      expect(await prisma.sessao.count({ where: { usuarioId: usuario.id } })).toBe(1);
+    });
+
+    test("usar o sistema adia a inatividade", async () => {
+      const usuario = await novoUsuario();
+      const { api } = await entrarComo(usuario);
+      const sessao = await prisma.sessao.findFirst({ where: { usuarioId: usuario.id } });
+      await prisma.sessao.update({
+        where: { id: sessao.id },
+        data: { ultimoUsoEm: horasAtras(1.9) },
+      });
+
+      expect((await api.get("/api/ordens")).status).toBe(200);
+      const depois = await prisma.sessao.findUnique({ where: { id: sessao.id } });
+      expect(Date.now() - depois.ultimoUsoEm.getTime()).toBeLessThan(60 * 1000);
+    });
+
+    test("errar a senha várias vezes bloqueia só aquele e-mail", async () => {
+      const [alvo, colega] = [await novoUsuario(), await novoUsuario()];
+      const tentar = () =>
+        request(app).post("/api/auth/login").send({ email: alvo.email, senha: "errada" });
+      for (let i = 0; i < 10; i++) expect((await tentar()).status).toBe(401);
+      expect((await tentar()).status).toBe(429);
+      // Mesmo Wi-Fi (mesmo endereço), outro e-mail: entra normalmente.
+      expect((await entrar(colega.email)).status).toBe(200);
+    });
+
+    test("token sem sessão (emitido antes desta versão) não vale", async () => {
+      const usuario = await novoUsuario();
+      const antigo = jwt.sign({ role: usuario.role }, env.JWT_SECRET, { subject: usuario.id });
+      expect((await agente(antigo).get("/api/auth/me")).status).toBe(401);
+    });
+
+    test("desativar a loja encerra as sessões da equipe", async () => {
+      lojas.c = await criarLoja("Loja C");
+      const superadmin = await prisma.user.create({
+        data: {
+          nome: "Super",
+          email: `super-${randomUUID()}@teste.local`,
+          senha: "-",
+          role: "SUPERADMIN",
+        },
+      });
+      try {
+        const apiSuper = await agenteDe(superadmin);
+        const url = `/api/lojas/${lojas.c.loja.id}`;
+        expect((await apiSuper.put(url, { ativa: false })).status).toBe(200);
+        expect((await apiSuper.put(url, { ativa: true })).status).toBe(200);
+        expect((await lojas.c.api.get("/api/ordens")).status).toBe(401);
+        expect((await lojas.c.apiTecnico.get("/api/ordens")).status).toBe(401);
       } finally {
         await prisma.user.delete({ where: { id: superadmin.id } });
       }

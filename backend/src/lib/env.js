@@ -13,7 +13,10 @@ const schema = z.object({
     .string()
     .min(32, "use pelo menos 32 caracteres aleatórios")
     .refine((v) => !v.startsWith("TROQUE"), "ainda está com o valor de exemplo do .env.example"),
-  JWT_EXPIRES_IN: z.string().default("7d"),
+  // Sessão de login (ver lib/sessao.js): dura no máximo SESSAO_DURACAO_HORAS
+  // e cai depois de SESSAO_INATIVIDADE_MINUTOS sem uso.
+  SESSAO_DURACAO_HORAS: z.coerce.number().int().positive().default(12),
+  SESSAO_INATIVIDADE_MINUTOS: z.coerce.number().int().positive().default(120),
 
   CHAVE_CRIPTOGRAFIA: z
     .string()

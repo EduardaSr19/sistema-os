@@ -1,5 +1,6 @@
 import { prismaDeTodasAsLojas as prisma } from "../lib/prismaLoja.js";
 import { ErroApp } from "../lib/erros.js";
+import { encerrarSessoesDaLoja } from "../lib/sessao.js";
 
 // Gestão das lojas: só o SUPERADMIN acessa, por isso usa o acesso sem filtro de loja.
 // Esse acesso também não esconde a lixeira: as contagens tiram os itens excluídos.
@@ -40,7 +41,11 @@ export async function criar(dados) {
 }
 
 export async function atualizar(id, dados) {
-  return prisma.loja.update({ where: { id }, data: dados });
+  return prisma.$transaction(async (tx) => {
+    // Desativar a loja encerra as sessões da equipe: reativar não as traz de volta.
+    if (dados.ativa === false) await encerrarSessoesDaLoja(id, { db: tx });
+    return tx.loja.update({ where: { id }, data: dados });
+  });
 }
 
 // Painel consolidado: números de cada loja ativa e o total geral.

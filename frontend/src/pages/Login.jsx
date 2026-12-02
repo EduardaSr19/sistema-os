@@ -3,9 +3,10 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useNavigate } from "react-router-dom";
-import { Info } from "lucide-react";
+import { Clock, Info } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 import { mensagemDeErro } from "../lib/formatos.js";
+import { lerMotivoDaSaida } from "../lib/sessao.js";
 import { Alerta } from "../components/ui/Alerta.jsx";
 import { Botao } from "../components/ui/Botao.jsx";
 import { Campo } from "../components/ui/Campo.jsx";
@@ -21,6 +22,8 @@ export function Login() {
   const navigate = useNavigate();
   const [erro, setErro] = useState("");
   const [ajudaAberta, setAjudaAberta] = useState(false);
+  // Por que a sessão anterior terminou (expirou, ficou parada...), se for o caso.
+  const [motivoDaSaida] = useState(lerMotivoDaSaida);
   const {
     register,
     handleSubmit,
@@ -50,6 +53,15 @@ export function Login() {
         </div>
 
         <form onSubmit={handleSubmit(enviar)} className="card space-y-4 p-6" noValidate>
+          {motivoDaSaida && !erro && (
+            <div
+              role="status"
+              className="flex gap-2 rounded-lg bg-slate-100 p-3 text-sm text-slate-600"
+            >
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+              <p>{motivoDaSaida}</p>
+            </div>
+          )}
           <Alerta>{erro}</Alerta>
           <Campo label="E-mail" erro={errors.email?.message}>
             <input type="email" className="input" autoComplete="email" {...register("email")} />

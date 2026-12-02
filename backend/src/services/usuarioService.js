@@ -2,6 +2,7 @@ import { prismaDaLoja, prismaDeTodasAsLojas } from "../lib/prismaLoja.js";
 import { ErroApp } from "../lib/erros.js";
 import { logger } from "../lib/logger.js";
 import { criptografarSenha, gerarSenhaTemporaria } from "../lib/senha.js";
+import { encerrarSessoesDoUsuario } from "../lib/sessao.js";
 
 // Gestão da equipe de uma loja, pelo admin da loja ou pelo SUPERADMIN.
 // lojaId: o admin só alcança a própria loja; o SUPERADMIN informa a loja (?lojaId=)
@@ -66,7 +67,11 @@ export async function atualizar(lojaId, id, dados, autorId) {
 
   const db = banco(lojaId);
   await buscarUsuario(db, id);
-  const usuario = await db.user.update({ where: { id }, data: dados, select: DADOS_PUBLICOS });
+  const usuario = await db.$transaction(async (tx) => {
+    // Desativar encerra as sessões abertas: reativar não as traz de volta.
+    if (dados.ativo === false) await encerrarSessoesDoUsuario(id, { db: tx });
+    return tx.user.update({ where: { id }, data: dados, select: DADOS_PUBLICOS });
+  });
   if (mudaPerfil || mudaAtivo) {
     logger.info(
       { autorId, usuarioId: id, role: dados.role, ativo: dados.ativo },
@@ -84,7 +89,11 @@ export async function redefinirSenha(lojaId, { usuarioId, autorId }) {
   await buscarUsuario(db, usuarioId);
 
   const { senhaTemporaria, hash } = await senhaTemporariaGravavel();
-  await db.user.update({ where: { id: usuarioId }, data: { senha: hash, trocarSenha: true } });
+  // Quem estava usando a conta (o próprio usuário ou alguém com a senha antiga) é desconectado.
+  await db.$transaction(async (tx) => {
+    await encerrarSessoesDoUsuario(usuarioId, { db: tx });
+    await tx.user.update({ where: { id: usuarioId }, data: { senha: hash, trocarSenha: true } });
+  });
   // Registro de auditoria (sem a senha).
   logger.info({ autorId, usuarioId }, "senha redefinida por um admin");
   return { senhaTemporaria };
